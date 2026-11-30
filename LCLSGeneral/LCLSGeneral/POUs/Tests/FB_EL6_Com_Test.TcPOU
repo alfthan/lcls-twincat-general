@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_EL6_Com_Test" Id="{fabb96f9-2a9a-4c37-9d86-14534cec82f6}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_EL6_Com_Test EXTENDS TcUnit.FB_TestSuite
+(*
+    Unit test for the command / acknowledge handling of FB_EL6_Com.
+
+    A serial transaction needs an EL6XXX terminal and a real serial device, so
+    the send and receive steps are not exercised here. What is covered is the
+    result handling that the caller and the EPICS records depend on:
+        - a latched Done/Error is held while bAcknowledge stays FALSE, and
+        - a rising edge on bAcknowledge clears it, but only while idle.
+
+    History:
+        2026-11-30 Initial version (audit finding #1296).
+*)
+VAR
+    // Block under test
+    fbEL6Com : FB_EL6_Com;
+    // Terminal process image, wired to the block under test
+    stIn_EL6 : EL6inData22B;
+    stOut_EL6 : EL6outData22B;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[TestLatchedResultHeldUntilAcknowledge();
+TestAcknowledgeIgnoredWhileBusy();]]></ST>
+    </Implementation>
+    <Method Name="TestLatchedResultHeldUntilAcknowledge" Id="{51f7d559-6075-4611-af54-e5f9250a87d5}">
+      <Declaration><![CDATA[METHOD TestLatchedResultHeldUntilAcknowledge
+VAR
+    // Cycle counter of the simulated scans
+    nCycle : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('TestLatchedResultHeldUntilAcknowledge');
+
+// Pretend a transaction finished and was not acknowledged yet
+fbEL6Com.nStep := 0;
+fbEL6Com.bDoneLatched := TRUE;
+fbEL6Com.bFaultLatched := TRUE;
+fbEL6Com.bTimeoutLatched := TRUE;
+
+// Without an acknowledge the result must stay latched
+FOR nCycle := 1 TO 3 DO
+    fbEL6Com(bAcknowledge := FALSE, stIn_EL6 := stIn_EL6, stOut_EL6 := stOut_EL6);
+END_FOR
+AssertTrue(fbEL6Com.bDone, 'bDone was not held until acknowledged');
+AssertTrue(fbEL6Com.bError, 'bError was not held until acknowledged');
+AssertTrue(fbEL6Com.bTimeout, 'bTimeout was not held until acknowledged');
+
+// A rising edge on bAcknowledge clears the latched result
+fbEL6Com(bAcknowledge := TRUE, stIn_EL6 := stIn_EL6, stOut_EL6 := stOut_EL6);
+AssertFalse(fbEL6Com.bDone, 'bDone was not cleared by bAcknowledge');
+AssertFalse(fbEL6Com.bError, 'bError was not cleared by bAcknowledge');
+AssertFalse(fbEL6Com.bTimeout, 'bTimeout was not cleared by bAcknowledge');
+
+// Drop the acknowledge again for the next test
+fbEL6Com(bAcknowledge := FALSE, stIn_EL6 := stIn_EL6, stOut_EL6 := stOut_EL6);
+
+TEST_FINISHED();]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestAcknowledgeIgnoredWhileBusy" Id="{09825507-a3b1-4578-879c-0ad669708ec1}">
+      <Declaration><![CDATA[METHOD TestAcknowledgeIgnoredWhileBusy
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('TestAcknowledgeIgnoredWhileBusy');
+
+// Pretend a transaction is in flight with a result latched from an older one
+fbEL6Com.nStep := 30;
+fbEL6Com.bDoneLatched := TRUE;
+fbEL6Com.bFaultLatched := TRUE;
+
+// An acknowledge must not drop the result of a transaction in flight
+fbEL6Com(bAcknowledge := TRUE, stIn_EL6 := stIn_EL6, stOut_EL6 := stOut_EL6);
+AssertTrue(fbEL6Com.bDone, 'bDone was cleared by an acknowledge while busy');
+AssertTrue(fbEL6Com.bError, 'bError was cleared by an acknowledge while busy');
+
+// Abort the faked transaction and clear the latched result
+fbEL6Com(bAcknowledge := FALSE, stIn_EL6 := stIn_EL6, stOut_EL6 := stOut_EL6);
+fbEL6Com.nStep := 0;
+fbEL6Com.bDoneLatched := FALSE;
+fbEL6Com.bFaultLatched := FALSE;
+fbEL6Com.bTimeoutLatched := FALSE;
+
+TEST_FINISHED();]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
