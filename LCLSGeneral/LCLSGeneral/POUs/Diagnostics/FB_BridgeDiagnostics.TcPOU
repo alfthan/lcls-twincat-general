@@ -1,55 +1,160 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_BridgeDiagnostics" Id="{83c5f1ae-d469-4271-f68e-a1637485252b}" SpecialFunc="None">
-    <Declaration><![CDATA[(* Derives LinkStatus/DataStatus/ConnectionStatus for an EtherCAT bridge terminal
-(EL6692/EL6695) from its PDO inputs. Link State under InfoData, TxPDOState/TxPDOToggle/
-ExternalDeviceNotConnected under SYNC Inputs. The WcState group shape varies by box/topology:
-some expose a single WcState, others split WcStateIn/WcStateOut. Link only the field(s) your
-box actually has; leave the rest unlinked, they default FALSE. DataStatus checks inbound frame
-validity (bWcState/bWcStateIn) and the received TxPDO toggle heartbeat for stale remote data;
-bWcStateOut is exposed for visibility but describes our outbound write, so it is excluded. *)
+    <Declaration><![CDATA[(*
+    FB_BridgeDiagnostics - derived link and data diagnostics for an EtherCAT bridge terminal.
+
+    PURPOSE
+        Derives LinkStatus/DataStatus/ConnectionStatus for an EtherCAT bridge terminal
+        (EL6692/EL6695), a terminal that joins two independent EtherCAT masters - for example
+        a subsystem PLC and an arbiter PLC - from the PDO inputs the terminal publishes about
+        itself and about the far side. The block owns no I/O of its own: every raw input is an
+        AT %I* placeholder linked per instance in the IO mapping, and every output is a function
+        of this scan's inputs plus the toggle timers below - nothing is latched.
+            LinkStatus       is the bridge established at all - local ESM state, far device
+                             presence, far side ESM state, in that priority order.
+            DataStatus       is the payload we receive still good - inbound working counter
+                             and the received TxPDO toggle heartbeat.
+            ConnectionStatus the single combined verdict for callers; LinkStatus gates
+                             DataStatus.
+
+    USAGE
+        Declared once per bridge terminal and called unconditionally once per PLC cycle, in
+        the task that owns the bridge's AT %I* inputs. Link only the fields the box actually
+        has; anything left unlinked keeps its FALSE default and therefore reads as "no error",
+        so do link the WcState group the box exposes.
+            nState                          link to the terminal's InfoData State.
+            TxPDOState, TxPDOToggle,        link to the SYNC Inputs group.
+            ExternalDeviceNotConnected
+        The WcState group shape varies by box/topology: some expose a single WcState, others
+        split WcStateIn/WcStateOut. All three are declared, and each instance links the ones
+        its box has.
+        tStaleTimeout is per instance: keep it longer than the far side's publish period, or a
+        healthy bridge reports Stale. The properties (I_BridgeDiagnostics) are the intended
+        EPICS surface; the pytmc pragmas below also publish the raw inputs, so a report can be
+        traced back to the field signal.
+
+    OBJECTIVES
+        - Answer the three questions separately - link, data, combined verdict - so that "not
+          connected" can be told apart from "connected but the payload is bad".
+        - Never let a good-looking LinkStatus hide a bad payload: DataStatus is evaluated
+          unconditionally from the working counters and the toggle, and only ConnectionStatus
+          gates on LinkStatus (revised 2026-08-23, see HISTORY).
+        - Judge only the data we consume: bWcStateOut describes our outbound write, so it is
+          exposed for visibility and never enters the data-validity verdict.
+        - Support both WcState group shapes from one block instead of two variants.
+        - Catch a frozen far side that the working counter cannot see: a valid working counter
+          whose toggle has not moved for tStaleTimeout is reported Stale.
+        - Hold no fault state beyond the toggle timers, so every output clears in the scan its
+          condition clears and the block can be instantiated for every bridge on a machine
+          without ordering constraints between instances.
+
+    SAFETY INTENT
+        This is a diagnostic, not an interlock: nothing here permits, inhibits or drives a
+        mechanism, and no output is latched, so a fault window shorter than one scan is not
+        captured. A caller that needs a latched fault must derive it from ConnectionStatus.
+        The direction that matters is false-good. Every unlinked input defaults FALSE, which
+        reads as "no error", so an instance with its WcState group left unlinked reports
+        DataStatus Ok whatever the real working counter says - link the fields the box has.
+        A broken link still surfaces: the raw inputs are EPICS-published, and ConnectionStatus
+        reports LocalNotOperational/ExternalDeviceNotConnected/RemoteNotOperational ahead of
+        any data verdict.
+
+    HISTORY
+        2026-08-20 / Mandza <ysmandza@slac.stanford.edu>
+            Function block created with I_BridgeDiagnostics, alongside FB_DeviceDiagnostics for
+            plain EtherCAT slaves.
+        2026-08-21 / Mandza <ysmandza@slac.stanford.edu>
+            Property set aligned with I_BridgeDiagnostics and the three Get accessors
+            implemented - LinkStatus/DataStatus/ConnectionStatus had been declared only.
+        2026-08-23 / Mandza <ysmandza@slac.stanford.edu>
+            DataStatus no longer gated on LinkStatus: it read Ok whenever the bridge was not
+            Connected, hiding a real WcError/Stale. A single combined WcState input was added
+            next to the split WcStateIn/WcStateOut, because the group shape depends on the box,
+            and bWcStateOut left the data-validity verdict as outbound-only.
+        2026-08-23 / Mandza <ysmandza@slac.stanford.edu>
+            Header reworded to say DataStatus checks inbound frame validity plus the received
+            toggle heartbeat for stale remote data (comment only).
+        2026-11-30 / Scirix Agent
+            Header given its PURPOSE/USAGE/OBJECTIVES/SAFETY INTENT/HISTORY sections, and a
+            comment added to every VAR/VAR_OUTPUT entry, to the three property declarations and
+            to their Get accessors, including tStaleTimeout's meaning and tuning rule. Comment
+            only: declarations and implementation unchanged (audit finding #85, convention
+            conv_321640e095c0).
+
+    NOTE
+        lcls-twincat-pmps carries a different FB_BridgeDiagnostics
+        (MajorComponents/InterPlcComm), bound to the arbiter's own payload, logging and
+        debounce. This is the reusable library block and it implements I_BridgeDiagnostics; do
+        not confuse the two in a review.
+*)
 FUNCTION_BLOCK FB_BridgeDiagnostics IMPLEMENTS I_BridgeDiagnostics
 VAR_INPUT
-    tStaleTimeout : TIME := T#5S; // max time the toggle may stay unchanged before DataStatus reports DataStale
+    // Stale window, in PLC TIME (1 ms resolution; default T#5S): the longest bTxPDOToggle may
+    // stay unchanged before DataStatus reports Stale. Keep it longer than the far side's
+    // publish period, otherwise a healthy bridge is reported stale.
+    tStaleTimeout : TIME := T#5S;
 END_VAR
 VAR_OUTPUT
+    // Bridge establishment as an E_BridgeLinkStatus: local ESM state, far device presence,
+    // far side ESM state, evaluated in that priority order.
     {attribute 'pytmc' := 'pv: LinkStatus
         io: i
         field: DESC Local/remote operational state and device presence'}
     eLinkStatus       : E_BridgeLinkStatus;
+    // Quality of the payload received over the bridge as an E_DataStatus: working counter
+    // error, stale toggle heartbeat, or Ok. Evaluated every scan, independent of LinkStatus.
     {attribute 'pytmc' := 'pv: DataStatus
         io: i
         field: DESC WcState/toggle combined'}
     eDataStatus       : E_DataStatus;
+    // Single combined verdict for callers as an E_BridgeStatus: the link verdict first, then
+    // the data verdict. This is the output to act on; the two above explain it.
     {attribute 'pytmc' := 'pv: ConnectionStatus
         io: i
         field: DESC Combined bridge diagnostic verdict'}
     eConnectionStatus : E_BridgeStatus;
 END_VAR
 VAR
-    nState AT %I* : WORD; // local ESM state
+
+    // Local ESM state of the bridge terminal (InfoData State). Only the low nibble is the
+    // state; the implementation masks with 16#000F before comparing to eEcState_OP.
+    nState AT %I* : WORD;
+    // TRUE while the far-side device is not present on the bridge (SYNC Inputs). One of the
+    // three inputs behind eLinkStatus; unlinked it defaults FALSE, which reads as "present".
     {attribute 'pytmc' := 'pv: ExternalDeviceNotConnected
         io: i'}
     bExternalDeviceNotConnected AT %I* : BOOL;
+    // Far side ESM state as received over the TxPDO: 0 = OP, non-zero = the far side is not
+    // operational. Reported as RemoteNotOperational while the far device is present.
     {attribute 'pytmc' := 'pv: TxPDOState
         io: i
         field: DESC 0=far side OP, >0=error'}
     nTxPDOState AT %I* : WORD;
+    // Heartbeat of the received data: the far side flips this every cycle it publishes. A
+    // toggle that stops moving is what tonStale turns into DataStatus.Stale.
     {attribute 'pytmc' := 'pv: TxPDOToggle
         io: i'}
     bTxPDOToggle AT %I* : BOOL;
+    // Inbound working counter verdict, TRUE = invalid frame. Used by boxes that expose one
+    // combined WcState for both directions; part of DataStatus together with bWcStateIn.
     {attribute 'pytmc' := 'pv: WcState
         io: i
         field: DESC Working counter state, boxes with a single combined WcState
         field: ZNAM OK
         field: ONAM Error'}
     bWcState AT %I* : BOOL;
+    // Inbound working counter verdict, TRUE = the frame received from the far side is invalid.
+    // Part of DataStatus; the data we consume, so it belongs in the verdict.
     {attribute 'pytmc' := 'pv: WcStateIn
         io: i
         field: DESC Working counter state, data received from far side
         field: ZNAM OK
         field: ONAM Error'}
     bWcStateIn AT %I* : BOOL;
+    // Outbound working counter verdict, TRUE = the frame we send to the far side is invalid.
+    // Published for visibility only: it is our write, not the data we consume, so it is
+    // deliberately excluded from DataStatus (see the header).
     {attribute 'pytmc' := 'pv: WcStateOut
         io: i
         field: DESC Working counter state, data sent to far side
@@ -57,8 +162,14 @@ VAR
         field: ONAM Error'}
     bWcStateOut AT %I* : BOOL;
 
+    // Rising edge of bTxPDOToggle. An edge on either transition means the far side is still
+    // publishing, so it restarts the stale watchdog.
     rToggleRise : R_TRIG;
+    // Falling edge of bTxPDOToggle. Same purpose as rToggleRise for the opposite transition,
+    // so a toggle sitting at either level still counts as fresh data.
     fToggleFall : F_TRIG;
+    // Stale watchdog, preset tStaleTimeout. It runs while no toggle edge is seen, so Q going
+    // TRUE means the toggle has been frozen for the whole window: DataStatus reports Stale.
     tonStale    : TON;
 END_VAR
 ]]></Declaration>
@@ -104,35 +215,54 @@ END_CASE
 ]]></ST>
     </Implementation>
     <Property Name="LinkStatus" Id="{94d602bf-e57a-4382-a79f-b2748596363c}">
-      <Declaration><![CDATA[PROPERTY LinkStatus : E_BridgeLinkStatus]]></Declaration>
+      <Declaration><![CDATA[(* LinkStatus as derived in this scan: the bridge is established, the far device is present
+and the far side reports operational. Read-only view of eLinkStatus; the header gives the
+priority order and the enum values. *)
+PROPERTY LinkStatus : E_BridgeLinkStatus]]></Declaration>
       <Get Name="Get" Id="{a5e713c0-f68b-4493-b8a0-c3859607474d}">
         <Declaration><![CDATA[VAR
+    // No accessor-local state: the derived value is held in eLinkStatus and written by
+    // the function block body once per scan.
 END_VAR
 ]]></Declaration>
                 <Implementation>
-                    <ST><![CDATA[LinkStatus := eLinkStatus;]]></ST>
+                    <ST><![CDATA[// Get: publish this scan's LinkStatus derivation unchanged; nothing is
+// recomputed here.
+LinkStatus := eLinkStatus;]]></ST>
                 </Implementation>
       </Get>
     </Property>
     <Property Name="DataStatus" Id="{b6f824d1-0790-45a4-c9b1-d4960718585e}">
-            <Declaration><![CDATA[PROPERTY DataStatus : E_DataStatus]]></Declaration>
+            <Declaration><![CDATA[(* DataStatus as derived in this scan: inbound working counter error, stale toggle heartbeat,
+or Ok. Read-only view of eDataStatus; no LinkStatus gating, see the header. *)
+PROPERTY DataStatus : E_DataStatus]]></Declaration>
       <Get Name="Get" Id="{c709350e-1801-46b5-d0c2-e5a71829696f}">
         <Declaration><![CDATA[VAR
+    // No accessor-local state: the derived value is held in eDataStatus and written by
+    // the function block body once per scan.
 END_VAR
 ]]></Declaration>
                 <Implementation>
-                    <ST><![CDATA[DataStatus := eDataStatus;]]></ST>
+                    <ST><![CDATA[// Get: publish this scan's DataStatus derivation unchanged; nothing is
+// recomputed here.
+DataStatus := eDataStatus;]]></ST>
                 </Implementation>
       </Get>
     </Property>
     <Property Name="ConnectionStatus" Id="{d81a461f-291b-47c6-e1d3-f6b8293a7a70}">
-      <Declaration><![CDATA[PROPERTY ConnectionStatus : E_BridgeStatus]]></Declaration>
+      <Declaration><![CDATA[(* ConnectionStatus as derived in this scan: the combined verdict, link first then data.
+Read-only view of eConnectionStatus; this is what a caller acts on. *)
+PROPERTY ConnectionStatus : E_BridgeStatus]]></Declaration>
       <Get Name="Get" Id="{e92b572a-3a2c-48d7-f2e4-07c93a4b8b81}">
         <Declaration><![CDATA[VAR
+    // No accessor-local state: the derived value is held in eConnectionStatus and written by
+    // the function block body once per scan.
 END_VAR
 ]]></Declaration>
                 <Implementation>
-                    <ST><![CDATA[ConnectionStatus := eConnectionStatus;]]></ST>
+                    <ST><![CDATA[// Get: publish this scan's ConnectionStatus derivation unchanged; nothing is
+// recomputed here.
+ConnectionStatus := eConnectionStatus;]]></ST>
                 </Implementation>
       </Get>
     </Property>
