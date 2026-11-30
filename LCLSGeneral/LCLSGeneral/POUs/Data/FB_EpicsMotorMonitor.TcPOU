@@ -13,7 +13,8 @@
 
     * The validity of the source data (as determined by alarm severity)
     * Readback value (scaled encoder position in ``fPosition``)
-    * Motion status (moving or not, ``bIsMoving``)
+    * Motion status (moving or not, ``bIsMoving``), derived from the motor
+      record's DMOV field with the tolerance ``GeneralConstants.c_fMovingTolerance``
     * Homed status, limit status, and others (via ``stMSTA``, see
       ``ST_EpicsMotorMSTA``).
 
@@ -46,6 +47,15 @@
     Note that not all motor records may be created equally.  Some of the status
     fields may not be consistent.  Be sure to check how your motor works and
     what fields are worth paying attention to when using this.
+
+    History:
+
+    2026-11-30 / Scirix Agent
+        The motion-detection tolerance used for ``bIsMoving`` is now the named
+        constant GeneralConstants.c_fMovingTolerance instead of the inline
+        literal 1e-5. The value is unchanged, so behaviour is unchanged; the
+        limit is now documented and tunable in one place (audit finding #1284,
+        convention conv_a8288970c008).
 
 *)
 FUNCTION_BLOCK FB_EpicsMotorMonitor
@@ -96,8 +106,10 @@ bValid := (
 (* Moving status is DMOV; this comes in as a floating point value
      DMOV = 0 -> moving
      DMOV = 1 -> done moving, or not moving
+   The moving/not-moving limit itself is the shared constant
+   GeneralConstants.c_fMovingTolerance, documented in that GVL.
 *)
-bIsMoving := ABS(fbMovingCheck.fValue) < 1e-5;
+bIsMoving := ABS(fbMovingCheck.fValue) < GeneralConstants.c_fMovingTolerance;
 fPosition := fbRBVCheck.fValue;
 
 nMSTA_Raw := LREAL_TO_UINT(fbMotorStatusCheck.fValue);

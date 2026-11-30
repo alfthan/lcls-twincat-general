@@ -9,6 +9,25 @@ VAR_GLOBAL CONSTANT
     // You can make this smaller if you want to use less memory in your program in exchange for limiting your max state count
     // You can make this larger if you want to use states-based FBs sized beyond the EPICS enum limit
     MAX_STATES: UINT := 15;
+
+    (*
+    Motion-detection tolerance used by FB_EpicsMotorMonitor.bIsMoving.
+
+    The motor record's DMOV field reaches the PLC through a pytmc link as an
+    LREAL, so the moving / not-moving decision is made with a tolerance
+    instead of an exact comparison against zero:
+
+        ABS(DMOV) <  c_fMovingTolerance -> DMOV = 0 -> moving
+        ABS(DMOV) >= c_fMovingTolerance -> DMOV = 1 -> done moving, or not moving
+
+    Units: none (DMOV flag: 1 = done moving, 0 = moving).
+
+    The value is unchanged from the literal that was previously inlined in
+    FB_EpicsMotorMonitor. It is declared here so the limit is documented once
+    and can be tuned in a single place for motors whose DMOV feedback carries
+    a different amount of noise.
+    *)
+    c_fMovingTolerance: LREAL := 1.0E-5;
 END_VAR
 ]]></Declaration>
   </GVL>
