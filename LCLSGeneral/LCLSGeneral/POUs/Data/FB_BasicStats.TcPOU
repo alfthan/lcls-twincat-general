@@ -103,6 +103,13 @@ IF bReset THEN
 ELSIF NOT (bExecute OR bAlwaysCalc) THEN
     bValid := FALSE;
 ELSIF bAlwaysCalc OR rTrig.Q THEN
+    // Validate the VAR_IN_OUT reference before dereferencing it; leave with the
+    // outputs flagged invalid when the caller did not wire aSignal.
+    IF NOT __ISVALIDREF(aSignal) THEN
+        bValid := FALSE;
+        RETURN;
+    END_IF
+
     // First pass through aSignal: get sum, mean, max, min, rms
     nElemsSeen := 0;
     fSum := 0;
