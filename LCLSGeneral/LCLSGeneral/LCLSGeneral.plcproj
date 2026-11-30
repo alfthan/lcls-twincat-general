@@ -285,7 +285,7 @@
     <Compile Include="POUs\Tests\FB_FlutterDetection_Test.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Tests\FB_Test_EpicsCentroidMonitor.TcPOU">
+    <Compile Include="POUs\Tests\FB_EpicsCentroidMonitor_Test.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Tests\FB_Test_EpicsMotorMonitor.TcPOU">
