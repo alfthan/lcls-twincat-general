@@ -1,8 +1,103 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_EcatDiagWrapper" Id="{ae68027c-9136-4dab-b887-f964a869ea04}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_EcatDiagWrapper
+    <Declaration><![CDATA[(*
+    FB_EcatDiagWrapper - EtherCAT diagnostics of one EtherCAT master, aggregated.
+
+    PURPOSE
+        Runs the two EtherCAT diagnostics of this library in a single block and
+        publishes one verdict per check, so a project only has to instantiate
+        the wrapper and let the TcLinkTo attributes below resolve:
+        - fbEtherCATFrameDiag (FB_EtherCATFrameDiag) checks the working-counter
+          state of frame 1 of the task this block runs in: did any datagram of
+          that frame fail?
+        - fbEtherCATDiag (FB_EtherCATDiag) runs the deep diagnostic: it reads
+          the slave addresses, the slave states, the topology data and the
+          scanned slave names of the master over ADS and logs the result.
+        The wrapper exists so that the wiring to the EtherCAT master's process
+        image and InfoData, the AMS NetId conversion and the buffer sizing of
+        the deep diagnostic live in one place instead of in every project that
+        wants this diagnostic.
+
+    USAGE
+        Declare one instance per EtherCAT master, normally in a GVL, and call
+        it once per PLC cycle from a program that runs on the same task as the
+        master's frame: the frame check reads the frame of the calling task.
+        The inputs are not wired by the caller, they carry TcLinkTo attributes
+        and default to the master device named "Device 1 (EtherCAT)":
+            wFrmXWcState         <- Inputs^Frm1WcState   frame working-counter state
+            nEcMasterSlaveCount  <- Inputs^SlaveCount    current slave count
+            nEcMasterDevState    <- Inputs^DevState      master device state word
+            nEcMasterDeviceId    <- InfoData^DevId       master device ID
+            arrEcMasterNetId     <- InfoData^AmsNetId    master AMS NetId (array)
+            nEcMasterSlaveCountCfg <- InfoData^CfgSlaveCount  configured slave count
+        A project whose master has another device name either renames the
+        master to "Device 1 (EtherCAT)" or edits those attributes, and checks
+        the links in the IO mapping afterwards: an unresolved link leaves its
+        input at 0, and only the slave-count check catches that (nSlaveCount = 0
+        is read as bSlaveCountError), while a 0 master device state and a 0
+        frame working-counter state both read as healthy. Do not trust the
+        verdict before the mapping is confirmed.
+        Nothing else has to be written: wReqZeroMask defaults to 16#FFFF, the
+        AMS NetId string is derived from arrEcMasterNetId every scan, and the
+        slave-info buffers are sized by ESC_MAX_PORTS
+        (GVLs/Global_Variables_EtherCAT.TcGVL).
+        The outputs are the per-master verdicts (bAllFrameWcStatesOK,
+        bEtherCATOK) and the breakdown behind them (bFrameWcStateError,
+        bSlaveCountError, bMasterDevStateError, stMasterDevState), plus the
+        deep diagnostic's bBusy / bError / iErrorID. Add pytmc pragmas in the
+        instantiating GVL for the ones that should be visible in EPICS.
+        eSubSystem of the deep diagnostic is left at its default
+        E_Subsystem.FIELDBUS, which only labels its logger messages.
+
+    OBJECTIVES
+        - One verdict, one place: the frame check and the deep check are
+          combined in a single aggregate, so a caller cannot report the frame
+          as healthy while the deep diagnostic says otherwise.
+        - Keep the split verdict: the per-check flags and stMasterDevState stay
+          on the outputs, so an alarm can name the failing check instead of
+          just "EtherCAT".
+        - No per-project boilerplate: TcLinkTo wiring, the mask default, the
+          NetId conversion and the array sizing are declared here once.
+        - Bounded ADS traffic: the deep diagnostic's acyclic chain runs only
+          when a cyclic check changes, and every ADS read it issues is bounded
+          by the 5 s timeout passed below, so an unresponsive master cannot
+          stall this block. bError / iErrorID are raised for an unusable master
+          NetId (iErrorID = 7) only; a failed ADS read leaves the corresponding
+          slave data unchanged and the chain carries on.
+        - Diagnostics only: the wrapper commands nothing and drives no output;
+          it observes the master and the frames.
+
+    NOTE
+        The deep diagnostic takes an sIPCNetID input that this wrapper leaves
+        empty. FB_EtherCATDiag uses it as the NETID of its two box-name reads
+        (IOF_GetBoxNameByAddr); every other read is addressed with the AMS
+        NetId derived from arrEcMasterNetId. An empty NetId addresses the
+        local I/O server, so a remote master would need a value that this
+        wrapper does not expose.
+
+    HISTORY
+        2020-03-15 / Alex Wallace
+            Function block created from the BI EtherCAT diagnostics example.
+        2020-03-15 / Alex Wallace
+            TcLinkTo added for the frame working-counter state and DevState
+            taken from Inputs instead of InfoData.
+        2020-03-25 / Alex Wallace
+            Slave-info buffers sized by the ESC_MAX_PORTS constant instead of
+            the literal 3.
+        2021-11-02 / K Lauer
+            Formatting only (pre-commit run --all-files).
+        2023-05-22 / Jakob Sagatowski
+            Product version attribute removed from the POU files.
+        2026-11-30 / Scirix Agent
+            Added this header comment and the inline comment on
+            sEcMasterNetId; documentation only, no behaviour change
+            (audit finding #1277, convention conv_321640e095c0).
+*)
+FUNCTION_BLOCK FB_EcatDiagWrapper
 VAR_INPUT
+    (* Empty on purpose: the caller supplies nothing. Every diagnostic input is a
+       TcLinkTo-linked variable in VAR below, resolved by the IO mapping. *)
 END_VAR
 VAR_OUTPUT
     bAllFrameWcStatesOK		: BOOL;				// all frames are OK
@@ -36,7 +131,7 @@ VAR
     nEcMasterDeviceId AT %I*	: UINT;			// link to DevID of EtherCAT Master (InfoData)
     {attribute 'TcLinkTo' := 'TIID^Device 1 (EtherCAT)^InfoData^AmsNetId'}
     arrEcMasterNetId AT %I* 	: T_AmsNetIdArr;// link to NetID of EtherCAT Master (InfoData)
-    sEcMasterNetId  			: T_AmsNetId := '';
+    sEcMasterNetId  			: T_AmsNetId := ''; // master AMS NetId as a string, rebuilt from arrEcMasterNetId every scan
     {attribute 'TcLinkTo' := 'TIID^Device 1 (EtherCAT)^InfoData^CfgSlaveCount'}
     nEcMasterSlaveCountCfg AT %I* 	: UINT;		// link to CfgSlaveCount of EtherCAT Master (InfoData)
 
