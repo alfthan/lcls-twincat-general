@@ -2,50 +2,115 @@
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_STRINGFromEPICS" Id="{7375e1a9-9394-4793-a11a-2580cb4d2362}" SpecialFunc="None">
     <Declaration><![CDATA[(*
-Function block to link an analog value from EPICS to a STRING on the PLC
+    FB_STRINGFromEPICS - links an EPICS STRING PV into PLC logic and exposes one
+    validated value.
 
-Usage:
+    PURPOSE
+        Function block to link an analog value from EPICS to a STRING on the PLC.
+        The block owns its own pytmc link PV, watches the IOC heartbeat and the
+        link and value severities, and republishes the last value it received
+        together with a validity flag, so PLC logic never has to consume a raw
+        EPICS link.
 
-    {attribute 'pytmc' := '
-        pv: INTERNAL:RECORD
-        link: PV:NAME:TO:LINK:TO.VAL@
-    '}
-    fbLinkedValue1 : FB_STRINGFromEPICS;
+    USAGE
+        {attribute 'pytmc' := '
+            pv: INTERNAL:RECORD
+            link: PV:NAME:TO:LINK:TO.VAL@
+        '}
+        fbLinkedValue1 : FB_STRINGFromEPICS;
 
-Such that when PV:NAME:TO:LINK:TO.VAL$ changes in EPICS, the INTERNAL:RECORD will be used to
-push a value through to the PLC with this function block.
+        Such that when PV:NAME:TO:LINK:TO.VAL$ changes in EPICS, the INTERNAL:RECORD
+        will be used to push a value through to the PLC with this function block.
 
-The usage of "@" above has several layers of complexity, which are not strictly necessary to
-understand in order to use this function block. The reasons are as follows:
+        The usage of "@" above has several layers of complexity, which are not strictly
+        necessary to understand in order to use this function block. The reasons are as
+        follows:
 
-    1. TwinCAT does not allow the "$" symbol to be used in pragmas.  pytmc uses "@" as an
-       alternate character for "$" as the latter is more frequently useful.
-    2. The "$" is used as a suffix for EPICS string PVs where accessing strings over
-       the standard 40 character length is desirable.
-    3. Combining the above, using "PV.VAL@" we can direct EPICS to use long string
-       handling over the Channel Access link to the link PV ("PV.VAL$").
+            1. TwinCAT does not allow the "$" symbol to be used in pragmas.  pytmc uses "@"
+               as an alternate character for "$" as the latter is more frequently useful.
+            2. The "$" is used as a suffix for EPICS string PVs where accessing strings
+               over the standard 40 character length is desirable.
+            3. Combining the above, using "PV.VAL@" we can direct EPICS to use long string
+               handling over the Channel Access link to the link PV ("PV.VAL$").
 
-As this block takes care of IOC heartbeat signals and monitors the link and value severity,
-the end-user should then only have to look at `.bValid` and `.sValue`. These are guaranteed to
-be up-to-date and valid within `tTimeout` seconds.
+        As this block takes care of IOC heartbeat signals and monitors the link and value
+        severity, the end-user should then only have to look at `.bValid` and `.sValue`.
+        These are guaranteed to be up-to-date and valid within `tTimeout` seconds.
+
+        Call the block unconditionally once per PLC cycle and leave it running: the two
+        timers are only restarted by fresh EPICS data, so a block that is called
+        intermittently reports perfectly good link data as stale.
+
+    OBJECTIVES
+        - Give PLC logic a single already-validated STRING from an EPICS link, so no
+          consumer has to read the raw link value or interpret link severity itself.
+        - Keep a value that EPICS stopped updating from looking fresh: the last value is
+          republished for at most tTimeout (2 s) and then bValid drops to FALSE.
+        - Keep a degraded link from passing silently as healthy data: the last received
+          severity is compared against iMaximumValidSeverity before bValid is set.
+        - Leave the site-specific judgement of "how severe is still usable" to the caller
+          through iMaximumValidSeverity instead of baking a threshold into the block.
+
+    HISTORY
+        2021-07-12 / Ken Lauer
+            Function block created ("ENH: add FB_STRINGFromEPICS"), including the
+            purpose, usage and pytmc "@" notes above.
+        2023-05-22 / Jakob Sagatowski
+            Stored revision re-saved without the product version attribute.
+        2026-11-30 / Scirix Agent
+            Restructured the header into PURPOSE / USAGE / OBJECTIVES / HISTORY with a
+            dated author line, and added an inline meaning-and-units comment to every
+            VAR_INPUT, VAR_OUTPUT, VAR and VAR CONSTANT member - notably the EPICS SEVR
+            integer scale of iMaximumValidSeverity (and what the default 1 accepts), what
+            the bValid/sValue pair covers, and the internal sLastValidValue /
+            iLastValidSeverity state; documentation only, no behaviour change
+            (audit finding #1271, convention conv_321640e095c0).
 *)
 
 FUNCTION_BLOCK FB_STRINGFromEPICS
 
 VAR_INPUT
+    // Highest EPICS SEVR integer still accepted as valid data: 0 = NO_ALARM,
+    // 1 = MINOR (the default), 2 = MAJOR, 3 = INVALID. Dimensionless alarm
+    // level, no engineering units. With the default of 1 a MINOR link is still
+    // trusted, while MAJOR or INVALID drops bValid to FALSE. The last received
+    // severity must be <= this value for bValid to be TRUE; raise it only to
+    // tolerate a degraded but still usable link.
     iMaximumValidSeverity		: INT := 1;
 END_VAR
 
 VAR_OUTPUT
+    // TRUE while both the value and the severity link were refreshed within
+    // tTimeout (2 s) AND the last received severity is <= iMaximumValidSeverity;
+    // FALSE as soon as either link goes stale or the severity is too high.
+    // BOOL flag - no engineering units. It does not prove that data ever
+    // arrived: the internal buffers start out differing from their "unset"
+    // sentinels, so both timers start on the first cycle and bValid is TRUE for
+    // the first tTimeout even if EPICS never wrote the link.
     bValid				: BOOL;
+    // Last STRING value received from the EPICS link PV, republished every
+    // cycle and held unchanged when bValid is FALSE (a stale value is never
+    // blanked). Empty string until the first write arrives. Free text, no
+    // engineering units.
     sValue				: STRING;
 END_VAR
 
 VAR
+    // Staleness watchdog for the value link: restarted on every new value, Q is
+    // TRUE once sPLCInternalValue has not been rewritten for tTimeout (2 s).
     tonValueTimeout		: TON;
+    // Staleness watchdog for the severity link: restarted on every new severity,
+    // Q is TRUE once iPLCInternalSeverity has not been rewritten for tTimeout
+    // (2 s).
     tonSeverityTimeout	: TON;
 
+    // Last value accepted from the link, republished on sValue every cycle.
+    // Text, no engineering units.
     sLastValidValue 	: STRING;
+    // Last severity received from the link, on the EPICS SEVR integer scale
+    // documented at iMaximumValidSeverity (0 = NO_ALARM .. 3 = INVALID); held
+    // and compared against iMaximumValidSeverity every cycle. Dimensionless
+    // alarm level, no engineering units.
     iLastValidSeverity 	: INT;
 
     {attribute 'pytmc' := '
@@ -53,6 +118,10 @@ VAR
         link:
         field: DESC Internal variable used to monitor EPICS PV in PLC
     '}
+    // Raw value written by EPICS through the EPICSLink record. Compared against
+    // sUnsetString every cycle and re-armed with it once consumed, so any write
+    // - including a repeated write of the same text - is seen as new data.
+    // Text, no engineering units.
     sPLCInternalValue : STRING;
 
     // Use special link syntax for now to get EPICSLink.SEVR here:
@@ -61,14 +130,21 @@ VAR
         link: *EPICSLink.SEVR
         field: DESC Internal variable used to monitor EPICS PV severity in PLC
     '}
+    // Raw severity read back from EPICSLink.SEVR; -1 means "no new severity
+    // since the last cycle". EPICS SEVR integer scale 0 = NO_ALARM, 1 = MINOR,
+    // 2 = MAJOR, 3 = INVALID; dimensionless alarm level, no engineering units.
     iPLCInternalSeverity : INT;
 
 END_VAR
 VAR CONSTANT
-    // The timeout will trip after `tTimeout` if EPICS doesn't write in that time period:
+    // Staleness limit: if EPICS does not write a new value or severity within
+    // this time, tonValueTimeout / tonSeverityTimeout trip and bValid drops to
+    // FALSE. Time, 2 s.
     tTimeout			: TIME := T#2S;
-    // This is an arbitrary extended UUID.  If you want to store this value in your IOC
-    // and use it with this function block - well, too bad.
+    // Arbitrary extended UUID pre-loaded into sPLCInternalValue to mean "EPICS
+    // has not written yet". Any real write replaces it, which is what the block
+    // detects as new data; no engineering units. If you want to store this value
+    // in your IOC and use it with this function block - well, too bad.
     sUnsetString   		: STRING := '857be58e-5b82-4731-935f-e0e9cdfe005d-50b69a17-1499-49bc-af7b-084a8b6f63dd';
 END_VAR]]></Declaration>
     <Implementation>
