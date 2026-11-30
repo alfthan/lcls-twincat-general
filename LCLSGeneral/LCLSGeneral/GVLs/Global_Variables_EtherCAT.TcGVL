@@ -3,8 +3,8 @@
   <GVL Name="Global_Variables_EtherCAT" Id="{d76f2eaf-f0c3-42c2-8317-22c7ba689cf7}">
     <Declaration><![CDATA[{attribute 'analysis' := '-33'}
 VAR_GLOBAL CONSTANT
-    iSLAVEADDR_ARR_SIZE	: UINT := 256;
-    ESC_MAX_PORTS : UINT := 3; // Maximum number of ports (4) on ESC
+    iSLAVEADDR_ARR_SIZE	: UINT := 256;	// Highest index of the per-slave arrays [entries]: arrays declared ARRAY[0..iSLAVEADDR_ARR_SIZE] hold iSLAVEADDR_ARR_SIZE + 1 = 257 slave slots; also used as the inclusive clamp of the slave loops
+    ESC_MAX_PORTS : UINT := 3;			// Highest ESC port index [0..3], NOT a port count: the ESC ports A..D are indexed 0..3, so an ESC has ESC_MAX_PORTS + 1 = 4 ports; used as the bound of ARRAY[0..ESC_MAX_PORTS] (one entry per port) and as the inclusive end of the port loops
 END_VAR
 ]]></Declaration>
   </GVL>
