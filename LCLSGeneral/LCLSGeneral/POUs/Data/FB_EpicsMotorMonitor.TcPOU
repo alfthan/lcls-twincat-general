@@ -16,6 +16,14 @@
     * Motion status (moving or not, ``bIsMoving``)
     * Homed status, limit status, and others (via ``stMSTA``, see
       ``ST_EpicsMotorMSTA``).
+    * The raw status word itself (``nMSTA_Raw``)
+
+    The MSTA status word is validated before it is decoded.  It reaches the PLC
+    as a floating point value over an EPICS link, so it may be stale, malformed
+    or fractional; converting it blindly could wrap or truncate and fabricate
+    limit-switch, homed, hardware-problem or comm-error bits.  ``bValid`` is
+    FALSE unless the value is integral and within 0..65535, and while the value
+    is invalid ``nMSTA_Raw``/``stMSTA`` hold the last trusted status word.
 
     Example:
 
@@ -47,6 +55,12 @@
     fields may not be consistent.  Be sure to check how your motor works and
     what fields are worth paying attention to when using this.
 
+    History:
+
+    2026-11-30 (taio-generic-0) - Validate the external MSTA word (integral and
+        within 0..65535) before decoding it, and hold the last trusted status
+        word while the link value is invalid.
+
 *)
 FUNCTION_BLOCK FB_EpicsMotorMonitor
 VAR_INPUT
@@ -77,6 +91,20 @@ VAR
         link: .MSTA
     '}
     fbMotorStatusCheck : FB_LREALFromEPICS;
+
+    // Raw MSTA status word as received over the link, before validation
+    fMSTARaw : LREAL;
+    // Candidate conversion of the current status word; only used while bMSTAValid
+    nMSTACandidate : UINT;
+    // TRUE when the current status word is integral and inside 0..65535
+    bMSTAValid : BOOL;
+    // Last status word that passed validation; held while the link value is bad
+    nLastTrustedMSTA : UINT;
+END_VAR
+VAR CONSTANT
+    // MSTA is a 16-bit status register in the EPICS motor record: 0..65535
+    lrMSTARawMin : LREAL := 0.0;
+    lrMSTARawMax : LREAL := 65535.0;
 END_VAR]]></Declaration>
     <Implementation>
       <ST><![CDATA[IF NOT bEnable THEN
@@ -87,11 +115,26 @@ END_IF
 fbRBVCheck();
 fbMovingCheck();
 fbMotorStatusCheck();
-bValid := (
-    fbRBVCheck.bValid AND
-    fbMovingCheck.bValid AND
-    fbMotorStatusCheck.bValid
+
+(*
+    The motor record MSTA field is a 16-bit status word, but it reaches the PLC
+    as a floating point value over an EPICS link.  Trust it only when the link
+    data is valid and the value is a whole number inside 0..65535: an
+    out-of-range or fractional value would wrap or truncate on conversion and
+    populate false limit, home, hardware-problem or comm-error bits.
+*)
+fMSTARaw := fbMotorStatusCheck.fValue;
+bMSTAValid := (
+    fbMotorStatusCheck.bValid AND
+    fMSTARaw >= lrMSTARawMin AND
+    fMSTARaw <= lrMSTARawMax
 );
+IF bMSTAValid THEN
+    (* Round-trip equality is the integrality check: a fractional value does
+       not survive the conversion. *)
+    nMSTACandidate := LREAL_TO_UINT(fMSTARaw);
+    bMSTAValid := (UINT_TO_LREAL(nMSTACandidate) = fMSTARaw);
+END_IF
 
 (* Moving status is DMOV; this comes in as a floating point value
      DMOV = 0 -> moving
@@ -100,7 +143,19 @@ bValid := (
 bIsMoving := ABS(fbMovingCheck.fValue) < 1e-5;
 fPosition := fbRBVCheck.fValue;
 
-nMSTA_Raw := LREAL_TO_UINT(fbMotorStatusCheck.fValue);
+bValid := (
+    fbRBVCheck.bValid AND
+    fbMovingCheck.bValid AND
+    bMSTAValid
+);
+
+(* Hold the last trusted status word while the external value is unusable, so
+   that the decoded bits are never fabricated from bad link data. *)
+IF bMSTAValid THEN
+    nLastTrustedMSTA := nMSTACandidate;
+END_IF
+
+nMSTA_Raw := nLastTrustedMSTA;
 stMSTA.bPositiveDirection := nMSTA_Raw.0;
 stMSTA.bDone := nMSTA_Raw.1;
 stMSTA.bPlusLimitSwitch := nMSTA_Raw.2;

@@ -147,6 +147,52 @@ AssertFalse(fbMonitor.stMSTA.bMinusLimitSwitch, Message:='bMinusLimitSwitch');
 AssertTrue(fbMonitor.stMSTA.bHomed, Message:='bHomed');
 
 TEST_FINISHED();
+
+
+TEST('MSTA validation');
+
+(* Trusted status word: bPositiveDirection (bit 0) + bEncoderPresent (bit 8) *)
+WriteRawMSTA(fbMonitor:=fbMonitor, fStatus:=257.0);
+fbMonitor();
+AssertTrue(fbMonitor.bValid, Message:='Trusted MSTA accepted');
+AssertEquals_UDINT(Expected:=257, Actual:=UINT_TO_UDINT(fbMonitor.nMSTA_Raw), Message:='Trusted MSTA decoded');
+AssertFalse(fbMonitor.stMSTA.bDone, Message:='Trusted MSTA: not done');
+AssertTrue(fbMonitor.stMSTA.bEncoderPresent, Message:='Trusted MSTA: encoder present');
+
+(* Above the 16-bit range: 65537 would wrap to 0x0001 and fabricate bDone *)
+WriteRawMSTA(fbMonitor:=fbMonitor, fStatus:=65537.0);
+fbMonitor();
+AssertFalse(fbMonitor.bValid, Message:='Above-range MSTA rejected');
+AssertEquals_UDINT(Expected:=257, Actual:=UINT_TO_UDINT(fbMonitor.nMSTA_Raw), Message:='Above-range holds last trusted word');
+AssertFalse(fbMonitor.stMSTA.bDone, Message:='Above-range: no fabricated bDone');
+AssertTrue(fbMonitor.stMSTA.bEncoderPresent, Message:='Above-range: bits held');
+
+(* Negative value *)
+WriteRawMSTA(fbMonitor:=fbMonitor, fStatus:=-1.0);
+fbMonitor();
+AssertFalse(fbMonitor.bValid, Message:='Negative MSTA rejected');
+AssertEquals_UDINT(Expected:=257, Actual:=UINT_TO_UDINT(fbMonitor.nMSTA_Raw), Message:='Negative holds last trusted word');
+
+(* Fractional value *)
+WriteRawMSTA(fbMonitor:=fbMonitor, fStatus:=257.5);
+fbMonitor();
+AssertFalse(fbMonitor.bValid, Message:='Fractional MSTA rejected');
+AssertEquals_UDINT(Expected:=257, Actual:=UINT_TO_UDINT(fbMonitor.nMSTA_Raw), Message:='Fractional holds last trusted word');
+
+(* Top of the valid range is still accepted and decoded *)
+WriteRawMSTA(fbMonitor:=fbMonitor, fStatus:=65535.0);
+fbMonitor();
+AssertTrue(fbMonitor.bValid, Message:='65535 accepted');
+AssertEquals_UDINT(Expected:=65535, Actual:=UINT_TO_UDINT(fbMonitor.nMSTA_Raw), Message:='65535 decoded');
+AssertTrue(fbMonitor.stMSTA.bHomed, Message:='65535: homed set');
+
+(* A bad link severity invalidates and holds the last trusted word too *)
+WriteRawMSTA(fbMonitor:=fbMonitor, fStatus:=65535.0, nStatus_Severity:=2);
+fbMonitor();
+AssertFalse(fbMonitor.bValid, Message:='Bad severity rejected');
+AssertEquals_UDINT(Expected:=65535, Actual:=UINT_TO_UDINT(fbMonitor.nMSTA_Raw), Message:='Bad severity holds last trusted word');
+
+TEST_FINISHED();
 ]]></ST>
       </Implementation>
     </Method>
@@ -172,6 +218,32 @@ WRITE_PROTECTED_INT(ADR(fbMonitor.fbMovingCheck.iPLCInternalSeverity), nMoving_S
 WRITE_PROTECTED_LREAL(ADR(fbMonitor.fbRBVCheck.fPLCInternalValue), fRBV);
 WRITE_PROTECTED_LREAL(ADR(fbMonitor.fbMotorStatusCheck.fPLCInternalValue), UINT_TO_LREAL(nStatus));
 WRITE_PROTECTED_LREAL(ADR(fbMonitor.fbMovingCheck.fPLCInternalValue), INT_TO_LREAL(nMoving));]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="WriteRawMSTA" Id="{da9bf01a-b96c-4302-aa48-0b7296c17a81}">
+      <Declaration><![CDATA[METHOD WriteRawMSTA
+VAR_IN_OUT
+    fbMonitor : FB_EpicsMotorMonitor;
+END_VAR
+VAR_INPUT
+    // Status word value pushed through the (unsanitized) EPICS link simulation
+    fStatus : LREAL;
+    // Alarm severity pushed through the link: 0 = valid, >0 = invalid
+    nStatus_Severity : INT := 0;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[(*
+    Push a raw, unvalidated MSTA status word through the simulated EPICS link so
+    that the motor monitor's validation and last-trusted-value hold can be
+    exercised with values that the UINT-based WriteData helper cannot express.
+*)
+WRITE_PROTECTED_INT(ADR(fbMonitor.fbRBVCheck.iPLCInternalSeverity), INT#0);
+WRITE_PROTECTED_INT(ADR(fbMonitor.fbMotorStatusCheck.iPLCInternalSeverity), nStatus_Severity);
+WRITE_PROTECTED_INT(ADR(fbMonitor.fbMovingCheck.iPLCInternalSeverity), INT#0);
+
+WRITE_PROTECTED_LREAL(ADR(fbMonitor.fbRBVCheck.fPLCInternalValue), LREAL#0.0);
+WRITE_PROTECTED_LREAL(ADR(fbMonitor.fbMotorStatusCheck.fPLCInternalValue), fStatus);
+WRITE_PROTECTED_LREAL(ADR(fbMonitor.fbMovingCheck.fPLCInternalValue), LREAL#1.0);]]></ST>
       </Implementation>
     </Method>
   </POU>
