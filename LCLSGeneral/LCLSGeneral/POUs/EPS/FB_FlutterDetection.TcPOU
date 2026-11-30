@@ -7,7 +7,11 @@ VAR_INPUT
     fPastTime : TIME := T#5000ms;
     nMaxFlipsAllowed : UDINT := 10;
     // If set to TRUE, reset flutter detection.
-    {attribute 'pytmc' := 'pv: FLUTTER:RESET'}
+    {attribute 'pytmc' := '
+        pv: FLUTTER:RESET
+        io: o
+        field: DESC Rising-edge reset of flutter detection
+    '}
     bReset : BOOL;
 END_VAR
 VAR_OUTPUT
