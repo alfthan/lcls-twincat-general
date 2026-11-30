@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_DataBuffer_Test" Id="{194321df-598a-4c49-93d4-83b2ae68db85}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_DataBuffer_Test EXTENDS TcUnit.FB_TestSuite
+(*
+    Unit tests for FB_DataBuffer.
+    2026-11-30 taio-generic-0
+
+    Exercises the accumulation of values and the validation of the externally
+    supplied pointers, sizes and counts (task #651).
+*)
+VAR_INPUT
+END_VAR
+VAR_OUTPUT
+END_VAR
+VAR
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[TestAccumulate();
+TestInvalidPointers();
+TestInvalidSizes();
+]]></ST>
+    </Implementation>
+    <Method Name="TestAccumulate" Id="{345a655a-4486-4c60-aaaf-d9f0dbcd6196}">
+      <Declaration><![CDATA[METHOD TestAccumulate
+VAR_INST
+    fbDataBuffer : FB_DataBuffer;
+    arrPartial : ARRAY [1..4] OF LREAL;
+    arrOutput : ARRAY [1..4] OF LREAL;
+    fInput : LREAL;
+    nStep : UDINT;
+    bFinished : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[(* Accumulate four values and check that the output array is published on the
+fourth cycle with the accumulated values in order. *)
+IF bFinished THEN
+    RETURN;
+END_IF
+TEST('TestAccumulate');
+fInput := UDINT_TO_LREAL(nStep) + 1.0;
+fbDataBuffer(
+    bExecute := TRUE,
+    pInputAdr := ADR(fInput),
+    iInputSize := SIZEOF(fInput),
+    iElemCount := 4,
+    pPartialAdr := ADR(arrPartial),
+    iPartialSize := SIZEOF(arrPartial),
+    pOutputAdr := ADR(arrOutput),
+    iOutputSize := SIZEOF(arrOutput));
+CASE nStep OF
+0, 1, 2:
+    AssertFalse(fbDataBuffer.bError, 'A valid configuration reported an error');
+    AssertFalse(fbDataBuffer.bNewArray, 'Output array published before it was full');
+3:
+    AssertFalse(fbDataBuffer.bError, 'A valid configuration reported an error');
+    AssertTrue(fbDataBuffer.bNewArray, 'Output array was not published when full');
+    AssertTrue(arrOutput[1] = 1.0, 'Accumulated value 1 is wrong');
+    AssertTrue(arrOutput[2] = 2.0, 'Accumulated value 2 is wrong');
+    AssertTrue(arrOutput[3] = 3.0, 'Accumulated value 3 is wrong');
+    AssertTrue(arrOutput[4] = 4.0, 'Accumulated value 4 is wrong');
+    bFinished := TRUE;
+    TEST_FINISHED();
+END_CASE
+nStep := nStep + 1;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestInvalidPointers" Id="{f8cf1a18-0019-4131-98f0-8a13953cf5ff}">
+      <Declaration><![CDATA[METHOD TestInvalidPointers
+VAR_INST
+    fbDataBuffer : FB_DataBuffer;
+    arrPartial : ARRAY [1..4] OF LREAL;
+    arrOutput : ARRAY [1..4] OF LREAL;
+    fInput : LREAL := 1.0;
+    pInputAdr : PVOID;
+    pPartialAdr : PVOID;
+    pOutputAdr : PVOID;
+    nStep : UDINT;
+    bFinished : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[(* A null buffer pointer must be rejected instead of being dereferenced.
+One pointer is dropped per cycle while everything else stays valid. *)
+IF bFinished THEN
+    RETURN;
+END_IF
+TEST('TestInvalidPointers');
+pInputAdr := ADR(fInput);
+pPartialAdr := ADR(arrPartial);
+pOutputAdr := ADR(arrOutput);
+CASE nStep OF
+0:
+    // No address of the value to accumulate
+    pInputAdr := 0;
+1:
+    // No address of the rolling buffer
+    pPartialAdr := 0;
+2:
+    // No address of the output buffer
+    pOutputAdr := 0;
+END_CASE
+fbDataBuffer(
+    bExecute := TRUE,
+    pInputAdr := pInputAdr,
+    iInputSize := SIZEOF(fInput),
+    iElemCount := 4,
+    pPartialAdr := pPartialAdr,
+    iPartialSize := SIZEOF(arrPartial),
+    pOutputAdr := pOutputAdr,
+    iOutputSize := SIZEOF(arrOutput));
+AssertTrue(fbDataBuffer.bError, 'A null pointer was not rejected');
+AssertFalse(fbDataBuffer.bNewArray, 'Output array published with a null pointer');
+AssertTrue(arrOutput[1] = 0.0, 'Output array was written with a null pointer');
+IF nStep >= 2 THEN
+    bFinished := TRUE;
+    TEST_FINISHED();
+END_IF
+nStep := nStep + 1;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestInvalidSizes" Id="{d7e80b6d-9a38-47b6-9933-ff05cccd13a7}">
+      <Declaration><![CDATA[METHOD TestInvalidSizes
+VAR_INST
+    fbDataBuffer : FB_DataBuffer;
+    arrPartial : ARRAY [1..4] OF LREAL;
+    arrOutput : ARRAY [1..4] OF LREAL;
+    fInput : LREAL := 1.0;
+    iInputSize : UDINT;
+    iElemCount : UDINT;
+    iPartialSize : UDINT;
+    iOutputSize : UDINT;
+    nStep : UDINT;
+    bFinished : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[(* Sizes and counts that do not fit the buffers, or that would overflow the
+UDINT multiplication, must be rejected instead of being copied.
+One parameter is broken per cycle while everything else stays valid. *)
+IF bFinished THEN
+    RETURN;
+END_IF
+TEST('TestInvalidSizes');
+iInputSize := SIZEOF(fInput);
+iElemCount := 4;
+iPartialSize := SIZEOF(arrPartial);
+iOutputSize := SIZEOF(arrOutput);
+CASE nStep OF
+0:
+    // Zero element size
+    iInputSize := 0;
+1:
+    // Zero element count
+    iElemCount := 0;
+2:
+    // Rolling buffer one byte too small for a full array
+    iPartialSize := SIZEOF(arrPartial) - 1;
+3:
+    // Output buffer one byte too small for a full array
+    iOutputSize := SIZEOF(arrOutput) - 1;
+4:
+    // Excessive count: iElemCount*iInputSize would overflow a UDINT
+    iElemCount := 16#FFFFFFFF;
+END_CASE
+fbDataBuffer(
+    bExecute := TRUE,
+    pInputAdr := ADR(fInput),
+    iInputSize := iInputSize,
+    iElemCount := iElemCount,
+    pPartialAdr := ADR(arrPartial),
+    iPartialSize := iPartialSize,
+    pOutputAdr := ADR(arrOutput),
+    iOutputSize := iOutputSize);
+AssertTrue(fbDataBuffer.bError, 'An invalid size or count was not rejected');
+AssertFalse(fbDataBuffer.bNewArray, 'Output array published with invalid sizes');
+IF nStep >= 4 THEN
+    bFinished := TRUE;
+    TEST_FINISHED();
+END_IF
+nStep := nStep + 1;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

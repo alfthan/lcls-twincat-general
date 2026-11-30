@@ -5,6 +5,14 @@
 (*
     An example use of FB_DataBuffer for the likely most-common use case.
     2019-10-09 Zachary Lentz
+
+    The buffer capacities are supplied with SIZEOF so that FB_DataBuffer can
+    validate the pointers, sizes and counts before it copies anything; bError
+    is set while those checks fail and no data is accumulated.
+
+    History:
+    2019-10-09 Zachary Lentz        created
+    2026-11-30 taio-generic-0      pass buffer capacities, expose bError (task #651)
 *)
 VAR_INPUT
     // If TRUE, we'll accumulate a value on this cycle.
@@ -15,6 +23,8 @@ END_VAR
 VAR_OUTPUT
     arrOutput: ARRAY [1..1000] OF LREAL;
     bNewArray: BOOL;
+    // Set to TRUE while the data buffer rejects its pointers, sizes or counts
+    bError: BOOL;
 END_VAR
 VAR
     arrPartial: ARRAY [1..1000] OF LREAL;
@@ -28,8 +38,11 @@ END_VAR
     iInputSize := SIZEOF(fInput),
     iElemCount := 1000,
     pPartialAdr := ADR(arrPartial),
+    iPartialSize := SIZEOF(arrPartial),
     pOutputAdr := ADR(arrOutput),
-    bNewArray => bNewArray);]]></ST>
+    iOutputSize := SIZEOF(arrOutput),
+    bNewArray => bNewArray,
+    bError => bError);]]></ST>
     </Implementation>
   </POU>
 </TcPlcObject>

@@ -11,6 +11,8 @@ VAR
     fbCentroidTest : FB_Test_EpicsCentroidMonitor;
     {attribute 'analysis' := '-33'}
     fbMotorTest : FB_Test_EpicsMotorMonitor;
+    {attribute 'analysis' := '-33'}
+    fbDataBufferTest : FB_DataBuffer_Test;
     // EPS
     {attribute 'analysis' := '-33'}
     fbFlutterTest : FB_FlutterDetection_Test;

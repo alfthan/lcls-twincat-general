@@ -10,50 +10,92 @@
     1. A partial buffer that we will slowly fill one value at a time
     2. An output buffer that will only update when the partial buffer is full
 
-    Take great care of the following, or else your program will likely crash,
-    or at least have corrupt data:
-    1. The input type and array types must match
-    2. The provided element count must be accurate and match both arrays
-    3. The provided element size is correct
+    The supplied pointers, sizes and counts are treated as externally supplied
+    data: they are validated before any pointer arithmetic or MEMCPY is done and
+    nothing is copied or modified when a check fails (bError is set instead).
 
-    As this function block as no way of checking that you did this correctly.
+    Checks performed on every accumulating cycle:
+    1. pInputAdr, pPartialAdr and pOutputAdr are all non-zero
+    2. iInputSize and iElemCount are both non-zero
+    3. iArrayIndex is still less than iElemCount (the caller may have shrunk it)
+    4. iElemCount*iInputSize fits in the partial buffer capacity iPartialSize
+    5. iElemCount*iInputSize fits in the output buffer capacity iOutputSize
+    The capacity checks are written as divisions so that a huge iElemCount or
+    iInputSize cannot overflow the UDINT multiplication.
+
+    The user must still ensure the input type and the array types match and
+    that the buffers really are iPartialSize/iOutputSize bytes long: the block
+    can only verify the numbers it is handed, not the types behind the pointers.
+
+    History:
+    2019-10-09 Zachary Lentz        created
+    2026-11-30 taio-generic-0      validate pointers, sizes and counts (task #651)
 *)
 VAR_INPUT
     // Whether or not to accumulate on this cycle
     bExecute: BOOL;
     // Address of the value to accumulate
     pInputAdr: PVOID;
-    // Size of the accumulated value
+    // Size of the accumulated value, in bytes
     iInputSize: UDINT;
     // Number of values in the output array
     iElemCount: UDINT;
     // Address of the rolling buffer to be filled every cycle
     pPartialAdr: PVOID;
+    // Capacity of the rolling buffer, in bytes (SIZEOF of the partial array)
+    iPartialSize: UDINT;
     // Address of the output buffer to be filled when the rolling buffer is full
     pOutputAdr: PVOID;
+    // Capacity of the output buffer, in bytes (SIZEOF of the output array)
+    iOutputSize: UDINT;
 END_VAR
 VAR_OUTPUT
     // Set to TRUE on the cycle that we copy the output array
     bNewArray: BOOL;
+    // Set to TRUE while the supplied pointers, sizes or counts fail validation
+    // Nothing is copied and no data is modified while this is TRUE; the flag
+    // is held until a later accumulating cycle validates successfully
+    bError: BOOL;
 END_VAR
 VAR
     iArrayIndex: UDINT := 0;
+    // Bytes needed for a full output array (iElemCount*iInputSize)
+    iTotalSize: UDINT;
 END_VAR]]></Declaration>
     <Implementation>
       <ST><![CDATA[bNewArray := FALSE;
 IF bExecute THEN
-    MEMCPY(
-        destAddr := pPartialAdr + iArrayIndex*iInputSize,
-        srcAddr := pInputAdr,
-        n := iInputSize);
-    iArrayIndex := iArrayIndex + 1;
-    IF iArrayIndex >= iElemCount THEN
+    bError := FALSE;
+    // Validate the externally supplied pointers, sizes and counts before use
+    IF (pInputAdr = 0) OR (pPartialAdr = 0) OR (pOutputAdr = 0) THEN
+        bError := TRUE;
+    ELSIF (iElemCount = 0) OR (iInputSize = 0) THEN
+        bError := TRUE;
+    ELSIF iArrayIndex >= iElemCount THEN
+        // The caller shrank iElemCount below the current write position
+        bError := TRUE;
+    ELSIF iInputSize > iPartialSize / iElemCount THEN
+        // Partial buffer too small for a full array; division first, no overflow
+        bError := TRUE;
+    ELSIF iInputSize > iOutputSize / iElemCount THEN
+        // Output buffer too small for a full array; division first, no overflow
+        bError := TRUE;
+    ELSE
+        // Safe to multiply now: the product is known to fit in both buffers
+        iTotalSize := iElemCount * iInputSize;
         MEMCPY(
-            destAddr := pOutputAdr,
-            srcAddr := pPartialAdr,
-            n := iElemCount*iInputSize);
-        iArrayIndex := 0;
-        bNewArray := TRUE;
+            destAddr := pPartialAdr + iArrayIndex*iInputSize,
+            srcAddr := pInputAdr,
+            n := iInputSize);
+        iArrayIndex := iArrayIndex + 1;
+        IF iArrayIndex >= iElemCount THEN
+            MEMCPY(
+                destAddr := pOutputAdr,
+                srcAddr := pPartialAdr,
+                n := iTotalSize);
+            iArrayIndex := 0;
+            bNewArray := TRUE;
+        END_IF
     END_IF
 END_IF]]></ST>
     </Implementation>
