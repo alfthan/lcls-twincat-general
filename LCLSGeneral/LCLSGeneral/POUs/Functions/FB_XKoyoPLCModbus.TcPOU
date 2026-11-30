@@ -58,7 +58,7 @@ ftReset();
 
 fbKoyo_PLCInputCoilsRx.bExecute := ftReset.Q OR tonRetry.Q;
 
-fbKoyo_PLCInputCoilsRx(sIPAddr:='i_sIPAddr', nTCPPort:=502, nQuantity:=32, nMBAddr:=8#6000, cbLength:=USINT_TO_UDINT(SIZEOF(anKoyo_PLC_CnBits)),  pDestAddr:=ADR(anKoyo_PLC_CnBits), tTimeout:=T#10S);
+fbKoyo_PLCInputCoilsRx(sIPAddr:=i_sIPAddr, nTCPPort:=502, nQuantity:=32, nMBAddr:=8#6000, cbLength:=USINT_TO_UDINT(SIZEOF(anKoyo_PLC_CnBits)),  pDestAddr:=ADR(anKoyo_PLC_CnBits), tTimeout:=T#10S);
 
 //run some error code for modbus
 IF fbKoyo_PLCInputCoilsRx.bError THEN
