@@ -51,6 +51,7 @@ VAR
     {attribute 'analysis' := '-33'}
     {attribute 'pytmc' := '
         pv: Log
+        io: i
     '}
     stEventInfo 		:	REFERENCE TO ST_LoggingEventInfo;
 
