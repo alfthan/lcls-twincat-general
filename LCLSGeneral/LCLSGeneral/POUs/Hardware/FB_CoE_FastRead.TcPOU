@@ -8,6 +8,12 @@
 
     In practice, it's impossible to read most CoE parameters every cycle,
     but this is a best effort and will work if the data is available
+
+    The caller-supplied destination pointer and length are validated before
+    every read attempt: a null pDstBuf, or a zero or oversized cbBufLen, is
+    refused with bInvalidInput and no CoE read is issued at all.
+
+    2026-12-01 Validate pDstBuf/cbBufLen before the CoE read
 *)
 VAR_INPUT
     // If TRUE we'll attempt a CoE read this cycle.
@@ -26,6 +32,9 @@ END_VAR
 VAR_OUTPUT
     // TRUE if the value was updated on this cycle.
     bNewValue: BOOL;
+    // TRUE when pDstBuf/cbBufLen are not usable (null pointer, zero or oversized length).
+    // In that state no CoE read is issued; check your ADR()/SIZEOF() wiring.
+    bInvalidInput: BOOL;
 END_VAR
 VAR
     fbRead: FB_CoERead_ByDriveRef;
@@ -41,7 +50,16 @@ stDriveRef.nDriveNo := stPlcDriveRef.nDriveNo;
 stDriveRef.nDriveType := stPlcDriveRef.nDriveType;
 
 bNewValue := FALSE;
-IF bExecute THEN
+
+// Validate the externally supplied destination pointer and byte count before anything
+// reaches the CoE read: a null pDstBuf, or a zero/oversized cbBufLen, would let the read
+// write past (or nowhere near) the caller's variable.
+bInvalidInput := (pDstBuf = 0)
+    OR (cbBufLen = 0)
+    OR (cbBufLen > GeneralConstants.MAX_COE_READ_BYTES);
+
+// Early exit: refuse the request and skip issuing the CoE read when the inputs are bad.
+IF bExecute AND NOT bInvalidInput THEN
     // You need to do this block 3 times per cycle to have a chance at always getting a read
     FOR iLoop:= 1 TO 3 DO
         fbRead(

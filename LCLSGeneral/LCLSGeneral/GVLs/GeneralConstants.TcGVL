@@ -9,6 +9,9 @@ VAR_GLOBAL CONSTANT
     // You can make this smaller if you want to use less memory in your program in exchange for limiting your max state count
     // You can make this larger if you want to use states-based FBs sized beyond the EPICS enum limit
     MAX_STATES: UINT := 15;
+    // Largest destination buffer size (in bytes) that FB_CoE_FastRead accepts for a single
+    // CoE parameter read. A larger value means the caller handed over the wrong variable.
+    MAX_COE_READ_BYTES: UINT := 512;
 END_VAR
 ]]></Declaration>
   </GVL>

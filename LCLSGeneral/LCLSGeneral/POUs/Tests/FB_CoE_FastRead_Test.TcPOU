@@ -1,0 +1,92 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_CoE_FastRead_Test" Id="{6d0b1a34-7f52-4a0e-9c1d-2b7e5f8a4c31}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_CoE_FastRead_Test EXTENDS TcUnit.FB_TestSuite
+(*
+    Unit tests for FB_CoE_FastRead.
+
+    Only the destination pointer/length validation is exercised: every case here is
+    rejected (or accepted) before any CoE request is issued, so no drive and no
+    EtherCAT hardware is needed to run this suite.
+
+    2026-12-01 Validate pDstBuf/cbBufLen before the CoE read
+*)
+VAR
+    fbCoEFastRead : FB_CoE_FastRead;
+    // Destination variable that the accepted-input case points at
+    nDstValue : UDINT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[TestRejectInvalidDestination();]]></ST>
+    </Implementation>
+    <Method Name="TestRejectInvalidDestination" Id="{1c4a9f27-3d68-4b90-8e21-5a7c0d2f6b18}">
+      <Declaration><![CDATA[METHOD TestRejectInvalidDestination
+(*
+    Hands FB_CoE_FastRead a null destination pointer, a zero length, an oversized
+    length and finally a valid pointer/length pair. Only the last one may be accepted,
+    which proves no CoE read is ever issued with an unchecked destination buffer.
+*)
+VAR
+    // Inputs handed to the block under test
+    pDstBuf : PVOID;
+    cbBufLen : UINT;
+    bExecute : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('TestRejectInvalidDestination');
+
+// 1. Null destination pointer with a sane length: refused and no read issued.
+pDstBuf := 0;
+cbBufLen := TO_UINT(SIZEOF(nDstValue));
+bExecute := TRUE;
+fbCoEFastRead(
+    nIndex := 16#8010,
+    nSubIndex := 16#0C,
+    pDstBuf := pDstBuf,
+    cbBufLen := cbBufLen,
+    bExecute := bExecute);
+AssertTrue(fbCoEFastRead.bInvalidInput, 'null pDstBuf was not rejected');
+AssertFalse(fbCoEFastRead.bNewValue, 'bNewValue set with a null pDstBuf');
+
+// 2. Valid pointer with a zero length: refused and no read issued.
+pDstBuf := ADR(nDstValue);
+cbBufLen := 0;
+fbCoEFastRead(
+    nIndex := 16#8010,
+    nSubIndex := 16#0C,
+    pDstBuf := pDstBuf,
+    cbBufLen := cbBufLen,
+    bExecute := bExecute);
+AssertTrue(fbCoEFastRead.bInvalidInput, 'zero cbBufLen was not rejected');
+AssertFalse(fbCoEFastRead.bNewValue, 'bNewValue set with a zero cbBufLen');
+
+// 3. Valid pointer with an oversized length: refused and no read issued.
+cbBufLen := GeneralConstants.MAX_COE_READ_BYTES + 1;
+fbCoEFastRead(
+    nIndex := 16#8010,
+    nSubIndex := 16#0C,
+    pDstBuf := pDstBuf,
+    cbBufLen := cbBufLen,
+    bExecute := bExecute);
+AssertTrue(fbCoEFastRead.bInvalidInput, 'oversized cbBufLen was not rejected');
+AssertFalse(fbCoEFastRead.bNewValue, 'bNewValue set with an oversized cbBufLen');
+
+// 4. Valid pointer and length are accepted, and nothing is read without bExecute.
+cbBufLen := TO_UINT(SIZEOF(nDstValue));
+bExecute := FALSE;
+fbCoEFastRead(
+    nIndex := 16#8010,
+    nSubIndex := 16#0C,
+    pDstBuf := pDstBuf,
+    cbBufLen := cbBufLen,
+    bExecute := bExecute);
+AssertFalse(fbCoEFastRead.bInvalidInput, 'valid pDstBuf/cbBufLen was rejected');
+AssertFalse(fbCoEFastRead.bNewValue, 'bNewValue set while bExecute is FALSE');
+
+TEST_FINISHED();]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
