@@ -19,6 +19,9 @@
     EL2502 terminal 24 V PWM output voltage control from 0-50% duty cycle.
 
     2022-5-03 Maarten Thomas-Bosum
+    2026-12-01 Scirix agent: Bounded the requested illumination with the
+        named limits GVL_LED.cMinIlluminatorPercent/cMaxIlluminatorPercent
+        instead of bare 0/100 literals.
 *)
 VAR_INPUT
     {attribute 'pytmc' := '
@@ -50,13 +53,16 @@ VAR
 END_VAR]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Illuminator conversion to percentage
+// The dimming span of the illuminator is a hardware-dependent limit declared once
+// in GVL_LED, so it is reused here instead of being repeated as bare literals for
+// both the safe output range and the terminal full-scale reference.
 fbSetIllPercent(
     fReal:=fIlluminatorPercent,
-    fSafeMax:=100,
-    fSafeMin:=0,
+    fSafeMax:=GVL_LED.cMaxIlluminatorPercent,
+    fSafeMin:=GVL_LED.cMinIlluminatorPercent,
     iTermBits:=iTermBits,
-    fTermMax:=100,
-    fTermMin:=0,
+    fTermMax:=GVL_LED.cMaxIlluminatorPercent,
+    fTermMin:=GVL_LED.cMinIlluminatorPercent,
     iRaw=>iIlluminatorINT);
 
 IF  fIlluminatorPercent > 0 THEN

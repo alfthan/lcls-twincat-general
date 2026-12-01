@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="GVL_LED" Id="{a3f6c5d2-8e14-4b7a-9c21-5d3e0b8f4a67}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+(*
+    Hardware limits for an LED illuminator driven through FB_LED.
+
+    The usable dimming span of the illuminator is a cross-cutting, hardware
+    dependent limit: it bounds both the safe output range and the full scale
+    reference handed to FB_AnalogOutput. It is therefore declared once here and
+    reused, so that changing the span of an endstation illuminator is a single
+    edit instead of a hunt for four bare literals at the call site.
+
+    Usage: GVL_LED.cMinIlluminatorPercent / GVL_LED.cMaxIlluminatorPercent
+
+    History:
+    2026-12-01 Scirix agent: Declared the 0-100 % illuminator span as named
+        constants, replacing the bare literals in FB_LED.
+*)
+VAR_GLOBAL CONSTANT
+    // Lowest usable illuminator setting, in percent of full scale
+    cMinIlluminatorPercent : LREAL := 0.0;
+
+    // Highest usable illuminator setting, in percent of full scale
+    cMaxIlluminatorPercent : LREAL := 100.0;
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>
