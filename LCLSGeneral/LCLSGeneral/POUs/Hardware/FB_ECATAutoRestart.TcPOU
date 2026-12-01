@@ -8,17 +8,21 @@ VAR_INPUT
     nSlaveAddr      : UINT;
     bEnable 	    : BOOL;
     nMaxErrorCount  : INT := 5; // Stop Trying to Change state after this many tries
+    bAcknowledge    : BOOL;     // Rising edge clears the latched bError when no state request is in flight
 END_VAR
 VAR_IN_OUT
 END_VAR
 VAR_OUTPUT
-    bError 		: BOOL;
-    nErrorId	: UDINT;
+    bError 		: BOOL;         // Latched error: set by any fault, cleared only by bAcknowledge
+    nErrorId	: UDINT;        // Error id of the latched fault
 END_VAR
 VAR
     nStateMachineState      : INT := 1;
     nErrorCount             : INT := 0;
     bStopTrying             : BOOL;
+    bErrorCondition         : BOOL; // Fault condition the StateMachine method reports for this scan
+    bAckAllowed             : BOOL; // TRUE on the scan in which an acknowledge is honoured
+    rtAcknowledge           : R_TRIG; // Detects the rising edge of bAcknowledge
 
     fbgetSlaveState         : FB_EcGetSlaveState;
     fbsetSlaveState         : FB_EcSetSlaveState;
@@ -40,7 +44,7 @@ StateMachine(bEnable:=bEnable,
     bSetNextState=> fbsetSlaveState.bExecute,
     bfbSetBusy := fbsetSlaveState.bBusy,
     bfbSetError := fbsetSlaveState.bError,
-    bError => bError);
+    bErrorCondition => bErrorCondition);
 
 fbgetSlaveState(sNetId:= sNetId, nSlaveAddr:= nSlaveAddr);
 fbsetSlaveState(sNetId:=sNetId, nSlaveAddr:=nSlaveAddr, tTimeout:=T#5s);
@@ -49,16 +53,35 @@ IF bLog THEN
     fbLogger(sMsg:=sLogMessage, eSevr:=TcEventSeverity.Info);
 END_IF
 
-IF bError OR bStopTrying THEN
-    bError := TRUE;
-    IF fbgetSlaveState.bError OR bStopTrying THEN
-           nErrorId := fbgetSlaveState.nErrId;
-    ELSIF fbsetSlaveState.bError OR bStopTrying THEN
-        nErrorId := fbsetSlaveState.nErrId;
-    END_IF
-ELSE
-    bError := FALSE;
-    nErrorId := 0 ;
+// --- Latched error handling -------------------------------------------------
+// bError is set-only: the StateMachine reports every fault it observes in the
+// get/set sub-blocks as bErrorCondition, and the retry-stop condition latches
+// it as well. Neither the sub-blocks dropping their transient error nor a
+// normal no-error scan may clear it; only a rising edge of bAcknowledge taken
+// from a known-safe state (no state request in flight) clears it. Nothing else
+// in this block writes bError.
+bError S= bErrorCondition OR bStopTrying;
+
+// Keep the error id of the live fault; it stays latched with bError once the
+// sub-blocks stop reporting the error.
+IF fbgetSlaveState.bError THEN
+    nErrorId := fbgetSlaveState.nErrId;
+ELSIF fbsetSlaveState.bError THEN
+    nErrorId := fbsetSlaveState.nErrId;
+END_IF
+
+// Acknowledge: rising edge only, and only from a known-safe state. The retry
+// bookkeeping is re-armed so the block tries the state change again; a fault
+// that is still present latches bError anew on the next scan.
+rtAcknowledge(CLK:= bAcknowledge);
+bAckAllowed := rtAcknowledge.Q AND NOT fbgetSlaveState.bBusy AND NOT fbsetSlaveState.bBusy;
+
+bError R= bAckAllowed;
+
+IF bAckAllowed THEN
+    nErrorId := 0;
+    nErrorCount := 0;
+    bStopTrying := FALSE;
 END_IF
 
 ]]></ST>
@@ -84,12 +107,14 @@ VAR_OUTPUT
 
     sLogMessage             : T_MaxString;
     bLog                    : BOOL;
-    bError					: BOOL;
+    bErrorCondition         : BOOL; // Fault condition for this scan, latched by the FB
 END_VAR
 
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[
+bErrorCondition := FALSE; // No fault unless a state below reports one
+
 CASE nStateMachineState OF
     0 :
         nErrorCount := 0;
@@ -113,7 +138,7 @@ CASE nStateMachineState OF
         END_IF
 
         IF bfbGetError THEN
-            bError := TRUE;
+            bErrorCondition := TRUE;
             nStateMachineState := 3;
         ELSE
             // Only Try to Update when We have good state reading.
@@ -127,7 +152,6 @@ CASE nStateMachineState OF
                 nNextState := nCurretState;
                 nErrorCount := 0;
                 bStopTrying := FALSE;
-                bError := FALSE;
             END_IF
         END_IF
 
@@ -159,7 +183,7 @@ CASE nStateMachineState OF
       3 : // Wait to Finish Trying to Move to Next State
 
          IF bfbSetError OR bfbGetError THEN
-            bError := TRUE;
+            bErrorCondition := TRUE;
             nErrorCount := nErrorCount + 1;
             IF nErrorCount = nMaxErrorCount THEN
                 bStopTrying := TRUE;

@@ -12,6 +12,7 @@ VAR_INPUT
     bAllFrameWcStatesOK			: BOOL;			// all FrameWcState OK?
     tTimeout					: TIME := T#5S; // ads timeout
     eSubSystem : E_Subsystem := E_Subsystem.FIELDBUS; // Subsystem, change to (MPS, VACUUM, MOTION, etc)
+    bAcknowledge				: BOOL;			// Rising edge clears the latched bError/iErrorID when no diag is running
 END_VAR
 VAR_OUTPUT
     bEtherCATOK					: BOOL;			// no problem on EtherCAT
@@ -87,6 +88,8 @@ VAR
     tEtherCATOK : F_TRIG;
     tFrameWcStateError : R_TRIG;
     tMasterError : R_TRIG;
+    tAcknowledge : R_TRIG;		// Detects the rising edge of bAcknowledge
+    bAckAllowed : BOOL;			// TRUE on the scan in which an acknowledge is honoured
     jsonIdx : UINT;
     {attribute 'analysis' := '-27'}
     test : T_MaxString;
@@ -112,6 +115,20 @@ END_IF
 IF (nMasterDevState <> nMasterDevStatePrev) THEN
     M_CheckMasterDevState();
     bDiagReq := TRUE; // devstate change detected --> diag required
+END_IF
+
+(* --- Latched error handling -------------------------------------------------
+   bError/iErrorID are set-only: a diagnostic that cannot run because the master
+   NetID is invalid latches them, and only the rising edge of bAcknowledge, taken
+   from a known-safe state (block idle, no diagnostic in flight), clears them
+   again. Nothing else in this block clears bError. *)
+tAcknowledge(CLK:= bAcknowledge);
+bAckAllowed := tAcknowledge.Q AND (iState = E_EcatDiagState.Idle) AND NOT bBusy;
+
+bError R= bAckAllowed;
+
+IF bAckAllowed THEN
+    iErrorID := 0;
 END_IF
 
 (* acyclic diag *)

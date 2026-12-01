@@ -18,7 +18,8 @@ TestSingleLogPerTransitionExpect4Logs();
 TestAnyStateExpectChangeToOpStateInSeq();
 TestNotEnabledExpectNoStateChange();
 Test5RetriesExpectErrorStopTrying();
-TestBadAddressExpectError();]]></ST>
+TestBadAddressExpectError();
+TestErrorLatchedUntilAcknowledged();]]></ST>
     </Implementation>
     <Method Name="Test5RetriesExpectErrorStopTrying" Id="{b66e006d-7ce0-42e5-9d35-e4a5f864d2fd}">
       <Declaration><![CDATA[
@@ -337,6 +338,94 @@ END_FOR
 AssertEquals_INT(Expected:= 4,
     Actual:=nLogCount,
     Message:='More than 4 Logs where Produced');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestErrorLatchedUntilAcknowledged" Id="{a7c41e02-5b6d-4c88-9e13-2f0d7b41c9aa}">
+      <Declaration><![CDATA[
+METHOD TestErrorLatchedUntilAcknowledged
+VAR_INPUT
+END_VAR
+VAR
+    bError      : BOOL;
+    nErrorId    : UDINT;
+    nIndex      : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('TestErrorLatchedUntilAcknowledged');
+
+// A failing state request latches bError instead of reporting a transient
+// condition that vanishes on the next scan.
+FOR nIndex := 1 TO 6 DO
+    fbECATAutoRestart(sNetId:='1.0.0.0.1',
+                      nSlaveAddr:=11101,
+                      bEnable:=TRUE,
+                      bAcknowledge:=FALSE,
+                      bError=>bError,
+                      nErrorId=>nErrorId);
+END_FOR
+
+AssertEquals_BOOL(Expected:=TRUE,
+    Actual:=fbECATAutoRestart.bError,
+    Message:='Expected bError to latch while the state request keeps failing');
+
+// Dropping the enable stops the retries, but it must not dismiss the fault:
+// only an acknowledge may clear a latched error.
+FOR nIndex := 1 TO 5 DO
+    fbECATAutoRestart(sNetId:='1.0.0.0.1',
+                      nSlaveAddr:=11101,
+                      bEnable:=FALSE,
+                      bAcknowledge:=FALSE,
+                      bError=>bError,
+                      nErrorId=>nErrorId);
+END_FOR
+
+AssertEquals_BOOL(Expected:=TRUE,
+    Actual:=fbECATAutoRestart.bError,
+    Message:='bError was cleared by the falling bEnable instead of bAcknowledge');
+
+// The acknowledge is a rising edge taken while the block is not requesting a
+// state change, so it clears the latched fault and its error id. The pulse is
+// repeated so a request still finishing on the first edge cannot mask the fix.
+FOR nIndex := 1 TO 5 DO
+    fbECATAutoRestart(sNetId:='1.0.0.0.1',
+                      nSlaveAddr:=11101,
+                      bEnable:=FALSE,
+                      bAcknowledge:=TRUE,
+                      bError=>bError,
+                      nErrorId=>nErrorId);
+    fbECATAutoRestart(sNetId:='1.0.0.0.1',
+                      nSlaveAddr:=11101,
+                      bEnable:=FALSE,
+                      bAcknowledge:=FALSE,
+                      bError=>bError,
+                      nErrorId=>nErrorId);
+END_FOR
+
+AssertEquals_BOOL(Expected:=FALSE,
+    Actual:=fbECATAutoRestart.bError,
+    Message:='bAcknowledge did not clear the latched bError');
+AssertEquals_UDINT(Expected:=0,
+    Actual:=fbECATAutoRestart.nErrorId,
+    Message:='bAcknowledge did not clear the latched error id');
+
+// ... and the cleared fault stays cleared while the acknowledge is low again.
+FOR nIndex := 1 TO 2 DO
+    fbECATAutoRestart(sNetId:='1.0.0.0.1',
+                      nSlaveAddr:=11101,
+                      bEnable:=FALSE,
+                      bAcknowledge:=FALSE,
+                      bError=>bError,
+                      nErrorId=>nErrorId);
+END_FOR
+
+AssertEquals_BOOL(Expected:=FALSE,
+    Actual:=fbECATAutoRestart.bError,
+    Message:='The acknowledged error latched again while no request was running');
 
 TEST_FINISHED();
 ]]></ST>

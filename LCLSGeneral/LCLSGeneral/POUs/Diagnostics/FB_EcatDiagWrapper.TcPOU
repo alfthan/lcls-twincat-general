@@ -3,6 +3,7 @@
   <POU Name="FB_EcatDiagWrapper" Id="{ae68027c-9136-4dab-b887-f964a869ea04}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_EcatDiagWrapper
 VAR_INPUT
+    bAcknowledge	: BOOL;				// rising edge clears the latched diagnostic error
 END_VAR
 VAR_OUTPUT
     bAllFrameWcStatesOK		: BOOL;				// all frames are OK
@@ -69,6 +70,7 @@ fbEtherCATDiag(
     tTimeout			:= T#5s,
     arrDiagSlaveInfo	:= arrDiagSlaveInfo,
     arrDiagSlaveInfoScanned	:= arrDiagSlaveInfoScanned,
+    bAcknowledge			:= bAcknowledge,
     bEtherCATOK			=> bEtherCATOK,
     bFrameWcStateError	=> bFrameWcStateError,
     bSlaveCountError	=> bSlaveCountError,
