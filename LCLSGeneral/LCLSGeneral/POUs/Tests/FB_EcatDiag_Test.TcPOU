@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_EcatDiag_Test" Id="{a4c1b7e2-59f3-4b6d-9a12-7d0c8e5f31c4}" SpecialFunc="None">
+    <Declaration><![CDATA[(*
+Unit tests for the slave-count clamp of FB_EcatDiag.
+
+FB_EcatDiag reads the number of slaves back from the EtherCAT master (an ADS read,
+i.e. external data) and uses it as the upper bound of the loops that fill
+q_anTermStates / q_astEcConfSlaveInfo. M_ClampSlaveCount turns that count into a loop
+limit that can never index past the ARRAY[1..iSLAVEADDR_ARR_SIZE] buffers and reports
+whether the reported count was inside the buffer span.
+
+The tests exercise only the clamp method, so they need no EtherCAT master and no ADS
+route: the master reads themselves (fbGetAllSlaveStates / fbGetConfSlaves) cannot be
+faked from inside the block and are therefore not covered here.
+
+Objectives:
+    1. An in-range count is passed through unchanged and reported as in range
+    2. A count equal to the array capacity is still accepted
+    3. A count above the capacity is clamped to the capacity and reported out of range
+    4. The largest possible UINT count is clamped as well (no overflow, no wrap)
+    5. A zero count stays zero, so the export loops do not run
+
+Usage: instantiated in RUN_TESTS, run by TcUnit.
+
+History:
+    2026-12-01 taio-generic-0  created
+*)
+FUNCTION_BLOCK FB_EcatDiag_Test EXTENDS TcUnit.FB_TestSuite
+VAR
+    fbEcatDiag : FB_EcatDiag; //Instance under test; only its clamp method is called here
+    nLoopLimit : INT; //Loop limit returned by M_ClampSlaveCount
+    xInRange : BOOL; //Range flag returned by M_ClampSlaveCount
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[TestInRangeCountIsUsedAsIs();
+TestCountAtCapacityIsAccepted();
+TestCountAboveCapacityIsClamped();
+TestMaxUintCountIsClamped();
+TestZeroCountKeepsLoopIdle();]]></ST>
+    </Implementation>
+    <Method Name="TestInRangeCountIsUsedAsIs" Id="{0d5a6c31-8e24-4f7a-b3c9-1a2d4e6f8092}">
+      <Declaration><![CDATA[(*
+    A slave count that fits in the buffers must be used unchanged and reported as
+    in range, so normal buses behave exactly as before the clamp was added.
+
+    History:
+        2026-12-01 taio-generic-0  created
+*)
+METHOD TestInRangeCountIsUsedAsIs
+VAR_INPUT
+END_VAR
+VAR
+    nReported : UINT; //Slave count as reported by the master
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('TestInRangeCountIsUsedAsIs');
+
+nReported := 12; //A typical bus
+nLoopLimit := fbEcatDiag.M_ClampSlaveCount(nSlaves := nReported,
+                                           nArraySize := iSLAVEADDR_ARR_SIZE,
+                                           xInRange => xInRange);
+
+AssertEquals_INT(Expected := 12,
+                 Actual := nLoopLimit,
+                 Message := 'An in-range slave count must be used unchanged as the loop limit');
+AssertEquals_BOOL(Expected := TRUE,
+                  Actual := xInRange,
+                  Message := 'An in-range slave count must be reported as in range');
+
+TEST_FINISHED();]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestCountAtCapacityIsAccepted" Id="{5b0f2a87-c4d1-49e3-8a76-3e91b7d2c445}">
+      <Declaration><![CDATA[(*
+    The last addressable entry must still be written, so a count equal to the array
+    capacity (iSLAVEADDR_ARR_SIZE) is in range and not clamped away.
+
+    History:
+        2026-12-01 taio-generic-0  created
+*)
+METHOD TestCountAtCapacityIsAccepted
+VAR_INPUT
+END_VAR
+VAR
+    nReported : UINT; //Slave count as reported by the master
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('TestCountAtCapacityIsAccepted');
+
+nReported := iSLAVEADDR_ARR_SIZE; //Exactly as many slaves as the buffers hold
+nLoopLimit := fbEcatDiag.M_ClampSlaveCount(nSlaves := nReported,
+                                           nArraySize := iSLAVEADDR_ARR_SIZE,
+                                           xInRange => xInRange);
+
+AssertEquals_INT(Expected := UINT_TO_INT(iSLAVEADDR_ARR_SIZE),
+                 Actual := nLoopLimit,
+                 Message := 'A slave count equal to the array capacity must be used unchanged');
+AssertEquals_BOOL(Expected := TRUE,
+                  Actual := xInRange,
+                  Message := 'A slave count equal to the array capacity must be reported as in range');
+
+TEST_FINISHED();]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestCountAboveCapacityIsClamped" Id="{9c7e3140-6b58-4a0d-95f2-0e8d1c3a7b66}">
+      <Declaration><![CDATA[(*
+    One slave more than the buffers hold is the case the audit finding describes: the
+    limit must be clamped to the array span and flagged instead of indexing past the
+    end of the arrays.
+
+    History:
+        2026-12-01 taio-generic-0  created
+*)
+METHOD TestCountAboveCapacityIsClamped
+VAR_INPUT
+END_VAR
+VAR
+    nReported : UINT; //Slave count as reported by the master
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('TestCountAboveCapacityIsClamped');
+
+nReported := iSLAVEADDR_ARR_SIZE + 1; //One entry more than the buffers can hold
+nLoopLimit := fbEcatDiag.M_ClampSlaveCount(nSlaves := nReported,
+                                           nArraySize := iSLAVEADDR_ARR_SIZE,
+                                           xInRange => xInRange);
+
+AssertEquals_INT(Expected := UINT_TO_INT(iSLAVEADDR_ARR_SIZE),
+                 Actual := nLoopLimit,
+                 Message := 'An over-capacity slave count must be clamped to the array capacity');
+AssertEquals_BOOL(Expected := FALSE,
+                  Actual := xInRange,
+                  Message := 'An over-capacity slave count must be reported as out of range');
+
+TEST_FINISHED();]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestMaxUintCountIsClamped" Id="{e2813f9a-7d60-4c15-b8e4-9a0e2f6d5c18}">
+      <Declaration><![CDATA[(*
+    A stale or corrupt buffer can report any UINT, so the clamp must hold for the
+    largest value as well, without overflowing or wrapping the loop limit.
+
+    History:
+        2026-12-01 taio-generic-0  created
+*)
+METHOD TestMaxUintCountIsClamped
+VAR_INPUT
+END_VAR
+VAR
+    nReported : UINT; //Slave count as reported by the master
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('TestMaxUintCountIsClamped');
+
+nReported := 65535; //Largest value the UINT count can carry
+nLoopLimit := fbEcatDiag.M_ClampSlaveCount(nSlaves := nReported,
+                                           nArraySize := iSLAVEADDR_ARR_SIZE,
+                                           xInRange => xInRange);
+
+AssertEquals_INT(Expected := UINT_TO_INT(iSLAVEADDR_ARR_SIZE),
+                 Actual := nLoopLimit,
+                 Message := 'The largest UINT slave count must be clamped to the array capacity');
+AssertEquals_BOOL(Expected := FALSE,
+                  Actual := xInRange,
+                  Message := 'The largest UINT slave count must be reported as out of range');
+
+TEST_FINISHED();]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestZeroCountKeepsLoopIdle" Id="{31f8d5c6-2a49-4e70-86bd-5c74a9e0f213}">
+      <Declaration><![CDATA[(*
+    Before the master answers (and after a failed read) the count is zero. That is in
+    range: the loop limit stays zero, so the export loops do not run and no entry of
+    the buffers is touched.
+
+    History:
+        2026-12-01 taio-generic-0  created
+*)
+METHOD TestZeroCountKeepsLoopIdle
+VAR_INPUT
+END_VAR
+VAR
+    nReported : UINT; //Slave count as reported by the master
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('TestZeroCountKeepsLoopIdle');
+
+nReported := 0; //No slave read yet or the read returned nothing
+nLoopLimit := fbEcatDiag.M_ClampSlaveCount(nSlaves := nReported,
+                                           nArraySize := iSLAVEADDR_ARR_SIZE,
+                                           xInRange => xInRange);
+
+AssertEquals_INT(Expected := 0,
+                 Actual := nLoopLimit,
+                 Message := 'A zero slave count must leave the loop limit at zero');
+AssertEquals_BOOL(Expected := TRUE,
+                  Actual := xInRange,
+                  Message := 'A zero slave count is inside the array span and must not be flagged');
+
+TEST_FINISHED();]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
