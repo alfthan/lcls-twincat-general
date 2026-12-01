@@ -4,9 +4,9 @@
     <Declaration><![CDATA[TYPE ST_PendingEvent :
 STRUCT
 
-    {attribute 'pytmc' := '
-        pv:
-    '}
+    (* Internal per-cycle event queue entry - not EPICS-exposed, so it carries no
+       pytmc pragma. The published copy of the event is FB_Listener.stEventInfo
+       (pytmc pv: Log). *)
     stEventInfo			:	ST_LoggingEventInfo;
     bInUse				:	BOOL;
     fbRequestEventText	:	FB_RequestEventText;
