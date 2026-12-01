@@ -20,13 +20,22 @@ VAR_IN_OUT
 END_VAR
 VAR_INPUT
     // If TRUE, we will update the results every cycle
-    {attribute 'pytmc' := 'pv: STATS:ALWAYS_CALC'}
+    {attribute 'pytmc' := '
+        pv: STATS:ALWAYS_CALC
+        io: o
+    '}
     bAlwaysCalc: BOOL;
     // On rising edge, do one calculation
-    {attribute 'pytmc' := 'pv: STATS:EXECUTE'}
+    {attribute 'pytmc' := '
+        pv: STATS:EXECUTE
+        io: o
+    '}
     bExecute: BOOL;
     // If set to TRUE, reset outputs
-    {attribute 'pytmc' := 'pv: STATS:RESET'}
+    {attribute 'pytmc' := '
+        pv: STATS:RESET
+        io: o
+    '}
     bReset: BOOL;
     // If nonzero, we will only pay attention to the first nElems items in aSignal
     {attribute 'pytmc' := '
