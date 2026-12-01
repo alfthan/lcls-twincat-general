@@ -3,7 +3,7 @@
   <DUT Name="ST_SlaveStateInfo" Id="{4cfcab85-b0f2-49f6-bb38-fcb7f6633131}">
     <Declaration><![CDATA[TYPE ST_SlaveStateInfo :
 STRUCT
-    nIndex 			: DINT;
+    nIndex 			: DINT;			(* slave position in EtherCAT scan order, 1-based (topology array index + 1); no units, valid 1..nSlaveCount, 0 = entry not populated *)
     sName 			: STRING; 		(* name of slave given in System Manager *)
     sType 			: STRING;		(* type of slave, e.g. EK1100*)
     nECAddr 		: UINT;			(* EtherCAT Slave Addr *)
