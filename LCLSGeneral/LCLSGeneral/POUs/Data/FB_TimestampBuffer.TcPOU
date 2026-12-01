@@ -11,7 +11,8 @@ VAR_INPUT
     bExecute: BOOL;
 END_VAR
 VAR_OUTPUT
-    arrOutput: ARRAY [1..1000] OF LREAL;
+    // Must match FB_LREALBuffer.arrOutput: sized from GeneralConstants.LREAL_BUFFER_MAX_ELEMS
+    arrOutput: ARRAY [1..GeneralConstants.LREAL_BUFFER_MAX_ELEMS] OF LREAL;
     bNewArray: BOOL;
 END_VAR
 VAR

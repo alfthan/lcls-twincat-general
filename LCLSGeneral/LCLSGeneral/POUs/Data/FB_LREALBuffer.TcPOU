@@ -4,7 +4,15 @@
     <Declaration><![CDATA[FUNCTION_BLOCK FB_LREALBuffer
 (*
     An example use of FB_DataBuffer for the likely most-common use case.
-    2019-10-09 Zachary Lentz
+
+    Buffer depth is declared once, in GeneralConstants.LREAL_BUFFER_MAX_ELEMS. That one
+    constant sizes arrOutput, arrPartial and the iElemCount handed to FB_DataBuffer, so the
+    two arrays and the element count copied through them can never drift apart. The timestamp
+    buffers that mirror arrOutput use the same constant.
+
+    History:
+    2019-10-09 Zachary Lentz      created
+    2026-12-01 taio-generic-0     size the buffers from a shared GVL constant (task #760)
 *)
 VAR_INPUT
     // If TRUE, we'll accumulate a value on this cycle.
@@ -13,11 +21,13 @@ VAR_INPUT
     fInput: LREAL;
 END_VAR
 VAR_OUTPUT
-    arrOutput: ARRAY [1..1000] OF LREAL;
+    // Buffer depth from GeneralConstants, shared with arrPartial and the FB_DataBuffer count
+    arrOutput: ARRAY [1..GeneralConstants.LREAL_BUFFER_MAX_ELEMS] OF LREAL;
     bNewArray: BOOL;
 END_VAR
 VAR
-    arrPartial: ARRAY [1..1000] OF LREAL;
+    // Rolling buffer, same depth as arrOutput (GeneralConstants.LREAL_BUFFER_MAX_ELEMS)
+    arrPartial: ARRAY [1..GeneralConstants.LREAL_BUFFER_MAX_ELEMS] OF LREAL;
     fbDataBuffer: FB_DataBuffer;
 END_VAR
 ]]></Declaration>
@@ -26,7 +36,8 @@ END_VAR
     bExecute := bExecute,
     pInputAdr := ADR(fInput),
     iInputSize := SIZEOF(fInput),
-    iElemCount := 1000,
+    // Element count comes from the same constant that sizes arrPartial and arrOutput above
+    iElemCount := GeneralConstants.LREAL_BUFFER_MAX_ELEMS,
     pPartialAdr := ADR(arrPartial),
     pOutputAdr := ADR(arrOutput),
     bNewArray => bNewArray);]]></ST>

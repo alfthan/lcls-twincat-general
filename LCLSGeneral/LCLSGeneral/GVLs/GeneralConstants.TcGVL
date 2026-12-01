@@ -9,6 +9,13 @@ VAR_GLOBAL CONSTANT
     // You can make this smaller if you want to use less memory in your program in exchange for limiting your max state count
     // You can make this larger if you want to use states-based FBs sized beyond the EPICS enum limit
     MAX_STATES: UINT := 15;
+    // Depth of the LREAL ring buffers built from FB_DataBuffer.
+    // This single value sizes FB_LREALBuffer.arrPartial and arrOutput, the iElemCount that
+    // FB_DataBuffer uses to fill them, and the mirrored arrOutput of FB_TimeStampBuffer and
+    // FB_TimeStampBufferGlobal. Declared once here so the two buffers inside FB_LREALBuffer and
+    // the element count written through them can never disagree (a count larger than a buffer
+    // would make MEMCPY run past the end of the array).
+    LREAL_BUFFER_MAX_ELEMS: UINT := 1000;
 END_VAR
 ]]></Declaration>
   </GVL>
