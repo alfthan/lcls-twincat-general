@@ -6,6 +6,11 @@
 TYPE ST_System :
 STRUCT
 
+    {attribute 'pytmc' := '
+        pv: ALM_RST
+        io: io
+        field: DESC Global Alarm Reset command
+    '}
     xSwAlmRst 		: BOOL;(* Global Alarm Reset - EPICS Command *)
     xAtVacuum 	    : BOOL;(* System At Vacuum *)
     xFirstScan	    : BOOL; (* This boolean is true for the first scan, and is false thereafter, use for initialization of stuff *)
