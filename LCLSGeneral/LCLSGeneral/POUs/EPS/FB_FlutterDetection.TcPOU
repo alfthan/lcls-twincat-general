@@ -1,23 +1,115 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_FlutterDetection" Id="{c8cb2075-e5fd-4dea-b15a-15110d76a9c6}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_FlutterDetection
+    <Declaration><![CDATA[(*
+    FB_FlutterDetection - latch a fault when a boolean signal flips too often.
+
+    PURPOSE
+        Watch one boolean signal and raise bExceededFlipMax when it changes
+        state more than nMaxFlipsAllowed times inside a fPastTime window.
+        A plain level check cannot see this: a ready, permit or status bit
+        that toggles far faster than the plant can follow still looks
+        plausible in any single scan, yet the chatter is the fault. This
+        block turns that chatter into one latched flag and keeps the flag
+        until an operator acknowledges it.
+
+    USAGE
+        Call once per monitored signal, every cycle, with the instance held in
+        a static variable (not in a temporary that is re-created per call):
+
+            fbFlutterDet(
+                bVarToMonitor    := xEpsStatusBit,
+                fPastTime        := T#5S,   // 5 s window (the default)
+                nMaxFlipsAllowed := 10,     // trip on the 11th flip
+                bReset           := xFlutterReset);
+
+        bExceededFlipMax then stays TRUE until bReset is pulsed. bReset may
+        also be driven from EPICS through the FLUTTER:RESET PV declared on the
+        input; the block writes the input back to FALSE once it has acted on
+        it, so the PV self-clears and a one-scan pulse is enough.
+
+    OBJECTIVES
+        - Detect chatter rather than level, by counting transitions inside a
+          moving window instead of sampling the signal's state.
+        - Latch the finding: once set, bExceededFlipMax survives the signal
+          settling down, so a transient burst is not lost between polls.
+        - Clear only on an explicit reset, and then from a clean state -
+          counter zeroed, last sample re-seeded, window restarted - so the
+          tail of the old window cannot re-trip the block immediately.
+        - Keep the trip point adjustable at run time (nMaxFlipsAllowed is read
+          at every window boundary) and the window length configurable at
+          start-up (fPastTime is handed to the window timer when the block
+          initialises; see the NOTE below).
+
+    HISTORY
+        2024-03-19 / nwaters
+            Created: ENH: implement flutter detection.
+        2024-04-19 / nwaters
+            TST: add TestFlutterResolution and TestFlutterReset
+            (FB_FlutterDetection_Test).
+        2024-05-10 / nwaters
+            ENH: add the pytmc FLUTTER:RESET PV on bReset.
+        2026-12-01 / Scirix Agent
+            Documented: POU header plus a meaning and units comment on every
+            input, output and local, for audit finding #1281 (task #804). No
+            behaviour change.
+
+    NOTE
+        The trip is evaluated when the window expires, not on each flip. The
+        window is timed by a TON, so it resolves to one task cycle and may
+        overrun fPastTime by up to one cycle. Counting stops while the latch
+        is set, so nNumFlipped freezes at its trip value until the next reset.
+        A reset seen in one cycle re-seeds the block in the next one.
+*)
+FUNCTION_BLOCK FB_FlutterDetection
 VAR_INPUT
+    // Signal under watch: any BOOL to be checked for chatter, typically a
+    // ready, permit or status bit. Each change of state against the previous
+    // sample counts as one flip.
     bVarToMonitor : BOOL;
+    // Detection window: the span of time over which flips are counted, in
+    // TIME (ms here, 1 ms resolution). Each window that does not trip starts
+    // a fresh count, so it is a moving window. Handed to the window timer at
+    // initialisation (first call and after a reset), so a change at run time
+    // only takes effect from the next reset. Default T#5000ms = 5 s.
     fPastTime : TIME := T#5000ms;
+    // Trip point: the number of flips tolerated inside one fPastTime window,
+    // in flips - one flip is one change of state, so one full on/off period
+    // is two flips. The test is strictly greater-than, so the latch trips on
+    // flip number nMaxFlipsAllowed + 1. Default 10 flips per 5 s window.
     nMaxFlipsAllowed : UDINT := 10;
-    // If set to TRUE, reset flutter detection.
+    // If set to TRUE, reset flutter detection: clear bExceededFlipMax, zero
+    // the flip counter and re-arm the window. Acted on the rising edge, and
+    // the block writes it back to FALSE after use, so a single-scan TRUE is
+    // enough and the FLUTTER:RESET PV self-clears.
     {attribute 'pytmc' := 'pv: FLUTTER:RESET'}
     bReset : BOOL;
 END_VAR
 VAR_OUTPUT
+    // Detection latch: TRUE once more than nMaxFlipsAllowed flips were
+    // counted in one fPastTime window. Stays TRUE until bReset is pulsed, and
+    // no further flips are counted while it is set.
     bExceededFlipMax : BOOL;
 END_VAR
 VAR
+    // Initialisation request and has-run flag: FALSE before the first cycle
+    // and again after a reset has been seen, which makes the body re-seed
+    // bLastVarValue, zero nNumFlipped, clear the latch and restart the window.
     bInit : BOOL := FALSE;
+    // bVarToMonitor as sampled on the previous cycle; a difference from the
+    // live value is what counts as one flip.
     bLastVarValue : BOOL;
+    // Flips counted so far in the current window, in flips, range 0..65535
+    // (UINT). Zeroed at the start of every window that did not trip and on
+    // reset; frozen at its trip value once bExceededFlipMax is set. A window
+    // holding more than 65535 flips would wrap the counter before the trip is
+    // evaluated, i.e. above 13 kHz at the default 5 s window.
     nNumFlipped : UINT;
+    // Window timer: runs with PT := fPastTime and is restarted for each new
+    // window. Q is the "window elapsed" condition that evaluates the trip.
     tTimer : TON;
+    // Rising-edge detector on bReset, so a held reset resets the block once
+    // instead of every cycle.
     rtReset : r_trig;
 END_VAR
 ]]></Declaration>
