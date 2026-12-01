@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="E_ECATAutoRestartState" Id="{5EC799A4-2D9A-45C7-B98D-B0C8C2F068A2}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'to_string'}
+TYPE E_ECATAutoRestartState :
+(
+    Idle := 0,                  // Waits for bEnable, then starts a fresh sequence
+    MonitorState := 1,          // Read the slave state and decide the next step
+    RequestNextState := 2,      // Pick the next EtherCAT state and request it
+    WaitForStateChange := 3     // Wait for the requested state change to finish
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

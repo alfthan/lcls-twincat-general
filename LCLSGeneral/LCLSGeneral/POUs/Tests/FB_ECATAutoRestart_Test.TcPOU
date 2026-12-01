@@ -18,7 +18,8 @@ TestSingleLogPerTransitionExpect4Logs();
 TestAnyStateExpectChangeToOpStateInSeq();
 TestNotEnabledExpectNoStateChange();
 Test5RetriesExpectErrorStopTrying();
-TestBadAddressExpectError();]]></ST>
+TestBadAddressExpectError();
+TestNamedStatesAndStepCounter();]]></ST>
     </Implementation>
     <Method Name="Test5RetriesExpectErrorStopTrying" Id="{b66e006d-7ce0-42e5-9d35-e4a5f864d2fd}">
       <Declaration><![CDATA[
@@ -337,6 +338,93 @@ END_FOR
 AssertEquals_INT(Expected:= 4,
     Actual:=nLogCount,
     Message:='More than 4 Logs where Produced');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+
+    <Method Name="TestNamedStatesAndStepCounter" Id="{A6F71F21-D59C-468E-8CB3-BF6E7C5A77D8}">
+      <Declaration><![CDATA[
+(*
+    The recovery sequence must move through the named E_ECATAutoRestartState
+    states and count every transition in nStepCount.
+*)
+METHOD TestNamedStatesAndStepCounter
+VAR_INPUT
+END_VAR
+VAR
+    // State Machine Control Inputs
+    bEnable                 : BOOL;
+    bfbGetBusy              : BOOL;
+    bfbGetError             : BOOL;
+    nCurretState            : WORD;
+    bfbSetBusy              : BOOL;
+    bfbSetError             : BOOL;
+
+    // State Machine Control Outputs
+    bfbGetUpdatedState      : BOOL;
+    bSetNextState           : BOOL;
+    nNextState              : WORD;
+    sLogMessage             : T_MaxString;
+    bLog                    : BOOL;
+
+    nIndex                  : INT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[
+TEST('TestNamedStatesAndStepCounter');
+
+bEnable := FALSE;
+bfbGetBusy := FALSE;
+bfbGetError := FALSE;
+nCurretState := EC_DEVICE_STATE_PREOP;
+bfbSetBusy := FALSE;
+bfbSetError := FALSE;
+
+// Bring the sequence back to its idle state
+FOR nIndex := 1 TO 3 DO
+    fbECATAutoRestart.StateMachine(bEnable:=bEnable,
+        bfbGetBusy := bfbGetBusy,
+        bfbGetError := bfbGetError,
+        bfbGetUpdatedState => bfbGetUpdatedState,
+        nCurretState := nCurretState,
+        nNextState => nNextState,
+        sLogMessage=> sLogMessage,
+        bLog=> bLog,
+        bSetNextState=> bSetNextState,
+        bfbSetBusy := bfbSetBusy,
+        bfbSetError := bfbSetError);
+END_FOR
+
+AssertEquals_BOOL(Expected:=TRUE,
+    Actual:=(fbECATAutoRestart.eState = E_ECATAutoRestartState.Idle),
+    Message:='Sequence did not return to E_ECATAutoRestartState.Idle');
+
+// Idle -> MonitorState restarts the step counter, MonitorState -> RequestNextState advances it
+bEnable := TRUE;
+FOR nIndex := 1 TO 2 DO
+    fbECATAutoRestart.StateMachine(bEnable:=bEnable,
+        bfbGetBusy := bfbGetBusy,
+        bfbGetError := bfbGetError,
+        bfbGetUpdatedState => bfbGetUpdatedState,
+        nCurretState := nCurretState,
+        nNextState => nNextState,
+        sLogMessage=> sLogMessage,
+        bLog=> bLog,
+        bSetNextState=> bSetNextState,
+        bfbSetBusy := bfbSetBusy,
+        bfbSetError := bfbSetError);
+END_FOR
+
+AssertEquals_BOOL(Expected:=TRUE,
+    Actual:=(fbECATAutoRestart.eState = E_ECATAutoRestartState.RequestNextState),
+    Message:='Sequence did not step from MonitorState to RequestNextState');
+
+AssertEquals_UDINT(Expected:=2,
+    Actual:=fbECATAutoRestart.nStepCount,
+    Message:='nStepCount did not count the two transitions of the sequence');
 
 TEST_FINISHED();
 ]]></ST>
