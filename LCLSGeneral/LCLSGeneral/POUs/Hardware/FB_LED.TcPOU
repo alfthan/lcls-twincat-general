@@ -33,16 +33,18 @@ VAR_INPUT
 
     {attribute 'pytmc' := '
         pv: ILL:PCT
+        io: o
         field: EGU %
     '}
-    fIlluminatorPercent: LREAL;
+    fIlluminatorPercent: LREAL; // Illumination setpoint, written by EPICS (io: o)
 
     {attribute 'pytmc' := '
         pv: PWR
+        io: i
         field: ZNAM OFF
         field: ONAM ON
     '}
-    bLedPower AT %Q*: BOOL;
+    bLedPower AT %Q*: BOOL; // LED power hardware output, read by EPICS (io: i)
 END_VAR
 VAR
     iIlluminatorINT AT %Q*: INT;
