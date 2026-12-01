@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="GVL_AdsDeviceError" Id="{fbae03cd-defb-41cb-9fd6-32b95ccf4365}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'analysis' := '-33'}
+// ADS device error codes (nErrId 16#700 - 16#739) and the text reported for each one.
+//
+// Every ADS device error is declared once, as a named numeric constant that is used
+// as the CASE label when an ADS error is translated into a message, plus a matching
+// *_MSG constant holding the text for that code. The label and the text therefore
+// come from the same declaration and cannot drift apart, and no bare numeric code
+// is repeated in the translating POU.
+//
+// Keep these values in sync with the Beckhoff Tc2_System ADS error definitions
+// (E_ADSERR, device error class 16#700 - 16#739).
+//
+// Each *_MSG text starts with the symbolic name of its code and is kept within
+// 80 characters, the length of the STRING fields that report it to EPICS.
+VAR_GLOBAL CONSTANT
+    // No ADS error.
+    ADSERR_NOERR                           : UDINT  := 16#000;
+    ADSERR_NOERR_MSG                       : STRING := '';
+
+    // ADS device errors (16#700 - 16#739).
+    ADSERR_DEVICE_ERROR                    : UDINT  := 16#700;
+    ADSERR_DEVICE_ERROR_MSG                : STRING := 'ADSERR_DEVICE_ERROR - General device error.';
+    ADSERR_DEVICE_SRVNOTSUPP               : UDINT  := 16#701;
+    ADSERR_DEVICE_SRVNOTSUPP_MSG           : STRING := 'ADSERR_DEVICE_SRVNOTSUPP - Service is not supported by the server.';
+    ADSERR_DEVICE_INVALIDGRP               : UDINT  := 16#702;
+    ADSERR_DEVICE_INVALIDGRP_MSG           : STRING := 'ADSERR_DEVICE_INVALIDGRP - Invalid index group.';
+    ADSERR_DEVICE_INVALIDOFFSET            : UDINT  := 16#703;
+    ADSERR_DEVICE_INVALIDOFFSET_MSG        : STRING := 'ADSERR_DEVICE_INVALIDOFFSET - Invalid index offset.';
+    ADSERR_DEVICE_INVALIDACCESS            : UDINT  := 16#704;
+    ADSERR_DEVICE_INVALIDACCESS_MSG        : STRING := 'ADSERR_DEVICE_INVALIDACCESS - Reading or writing not permitted.';
+    ADSERR_DEVICE_INVALIDSIZE              : UDINT  := 16#705;
+    ADSERR_DEVICE_INVALIDSIZE_MSG          : STRING := 'ADSERR_DEVICE_INVALIDSIZE - Parameter size not correct.';
+    ADSERR_DEVICE_INVALIDDATA              : UDINT  := 16#706;
+    ADSERR_DEVICE_INVALIDDATA_MSG          : STRING := 'ADSERR_DEVICE_INVALIDDATA - Invalid data values.';
+    ADSERR_DEVICE_NOTREADY                 : UDINT  := 16#707;
+    ADSERR_DEVICE_NOTREADY_MSG             : STRING := 'ADSERR_DEVICE_NOTREADY - Device is not ready to operate.';
+    ADSERR_DEVICE_BUSY                     : UDINT  := 16#708;
+    ADSERR_DEVICE_BUSY_MSG                 : STRING := 'ADSERR_DEVICE_BUSY - Device is busy.';
+    ADSERR_DEVICE_INVALIDCONTEXT           : UDINT  := 16#709;
+    ADSERR_DEVICE_INVALIDCONTEXT_MSG       : STRING := 'ADSERR_DEVICE_INVALIDCONTEXT - Invalid operating system context.';
+    ADSERR_DEVICE_NOMEMORY                 : UDINT  := 16#70A;
+    ADSERR_DEVICE_NOMEMORY_MSG             : STRING := 'ADSERR_DEVICE_NOMEMORY - Insufficient memory.';
+    ADSERR_DEVICE_INVALIDPARM              : UDINT  := 16#70B;
+    ADSERR_DEVICE_INVALIDPARM_MSG          : STRING := 'ADSERR_DEVICE_INVALIDPARM - Invalid parameter values.';
+    ADSERR_DEVICE_NOTFOUND                 : UDINT  := 16#70C;
+    ADSERR_DEVICE_NOTFOUND_MSG             : STRING := 'ADSERR_DEVICE_NOTFOUND - Not found (files, ...).';
+    ADSERR_DEVICE_SYNTAX                   : UDINT  := 16#70D;
+    ADSERR_DEVICE_SYNTAX_MSG               : STRING := 'ADSERR_DEVICE_SYNTAX - Syntax error in file or command.';
+    ADSERR_DEVICE_INCOMPATIBLE             : UDINT  := 16#70E;
+    ADSERR_DEVICE_INCOMPATIBLE_MSG         : STRING := 'ADSERR_DEVICE_INCOMPATIBLE - Objects do not match.';
+    ADSERR_DEVICE_EXISTS                   : UDINT  := 16#70F;
+    ADSERR_DEVICE_EXISTS_MSG               : STRING := 'ADSERR_DEVICE_EXISTS - Object already exists.';
+    ADSERR_DEVICE_SYMBOLNOTFOUND           : UDINT  := 16#710;
+    ADSERR_DEVICE_SYMBOLNOTFOUND_MSG       : STRING := 'ADSERR_DEVICE_SYMBOLNOTFOUND - Symbol not found.';
+    ADSERR_DEVICE_SYMBOLVERSIONINVALID     : UDINT  := 16#711;
+    ADSERR_DEVICE_SYMBOLVERSIONINVALID_MSG : STRING := 'ADSERR_DEVICE_SYMBOLVERSIONINVALID - Invalid symbol version; create new handle.';
+    ADSERR_DEVICE_INVALIDSTATE             : UDINT  := 16#712;
+    ADSERR_DEVICE_INVALIDSTATE_MSG         : STRING := 'ADSERR_DEVICE_INVALIDSTATE - Device (server) is in invalid state.';
+    ADSERR_DEVICE_TRANSMODENOTSUPP         : UDINT  := 16#713;
+    ADSERR_DEVICE_TRANSMODENOTSUPP_MSG     : STRING := 'ADSERR_DEVICE_TRANSMODENOTSUPP - AdsTransMode not supported.';
+    ADSERR_DEVICE_NOTIFYHNDINVALID         : UDINT  := 16#714;
+    ADSERR_DEVICE_NOTIFYHNDINVALID_MSG     : STRING := 'ADSERR_DEVICE_NOTIFYHNDINVALID - Notification handle is invalid.';
+    ADSERR_DEVICE_CLIENTUNKNOWN            : UDINT  := 16#715;
+    ADSERR_DEVICE_CLIENTUNKNOWN_MSG        : STRING := 'ADSERR_DEVICE_CLIENTUNKNOWN - Notification client not registered.';
+    ADSERR_DEVICE_NOMOREHDLS               : UDINT  := 16#716;
+    ADSERR_DEVICE_NOMOREHDLS_MSG           : STRING := 'ADSERR_DEVICE_NOMOREHDLS - No further handle available.';
+    ADSERR_DEVICE_INVALIDWATCHSIZE         : UDINT  := 16#717;
+    ADSERR_DEVICE_INVALIDWATCHSIZE_MSG     : STRING := 'ADSERR_DEVICE_INVALIDWATCHSIZE - Notification size too large.';
+    ADSERR_DEVICE_NOTINIT                  : UDINT  := 16#718;
+    ADSERR_DEVICE_NOTINIT_MSG              : STRING := 'ADSERR_DEVICE_NOTINIT - Device not initialized.';
+    ADSERR_DEVICE_TIMEOUT                  : UDINT  := 16#719;
+    ADSERR_DEVICE_TIMEOUT_MSG              : STRING := 'ADSERR_DEVICE_TIMEOUT - Device has a timeout.';
+    ADSERR_DEVICE_NOINTERFACE              : UDINT  := 16#71A;
+    ADSERR_DEVICE_NOINTERFACE_MSG          : STRING := 'ADSERR_DEVICE_NOINTERFACE - Interface query failed.';
+    ADSERR_DEVICE_INVALIDINTERFACE         : UDINT  := 16#71B;
+    ADSERR_DEVICE_INVALIDINTERFACE_MSG     : STRING := 'ADSERR_DEVICE_INVALIDINTERFACE - Wrong interface requested.';
+    ADSERR_DEVICE_INVALIDCLSID             : UDINT  := 16#71C;
+    ADSERR_DEVICE_INVALIDCLSID_MSG         : STRING := 'ADSERR_DEVICE_INVALIDCLSID - Class ID is invalid.';
+    ADSERR_DEVICE_INVALIDOBJID             : UDINT  := 16#71D;
+    ADSERR_DEVICE_INVALIDOBJID_MSG         : STRING := 'ADSERR_DEVICE_INVALIDOBJID - Object ID is invalid.';
+    ADSERR_DEVICE_PENDING                  : UDINT  := 16#71E;
+    ADSERR_DEVICE_PENDING_MSG              : STRING := 'ADSERR_DEVICE_PENDING - Request pending.';
+    ADSERR_DEVICE_ABORTED                  : UDINT  := 16#71F;
+    ADSERR_DEVICE_ABORTED_MSG              : STRING := 'ADSERR_DEVICE_ABORTED - Request is aborted.';
+    ADSERR_DEVICE_WARNING                  : UDINT  := 16#720;
+    ADSERR_DEVICE_WARNING_MSG              : STRING := 'ADSERR_DEVICE_WARNING - Signal warning.';
+    ADSERR_DEVICE_INVALIDARRAYIDX          : UDINT  := 16#721;
+    ADSERR_DEVICE_INVALIDARRAYIDX_MSG      : STRING := 'ADSERR_DEVICE_INVALIDARRAYIDX - Invalid array index.';
+    ADSERR_DEVICE_SYMBOLNOTACTIVE          : UDINT  := 16#722;
+    ADSERR_DEVICE_SYMBOLNOTACTIVE_MSG      : STRING := 'ADSERR_DEVICE_SYMBOLNOTACTIVE - Symbol not active.';
+    ADSERR_DEVICE_ACCESSDENIED             : UDINT  := 16#723;
+    ADSERR_DEVICE_ACCESSDENIED_MSG         : STRING := 'ADSERR_DEVICE_ACCESSDENIED - Access denied.';
+    ADSERR_DEVICE_LICENSENOTFOUND          : UDINT  := 16#724;
+    ADSERR_DEVICE_LICENSENOTFOUND_MSG      : STRING := 'ADSERR_DEVICE_LICENSENOTFOUND - Missing license.';
+    ADSERR_DEVICE_LICENSEEXPIRED           : UDINT  := 16#725;
+    ADSERR_DEVICE_LICENSEEXPIRED_MSG       : STRING := 'ADSERR_DEVICE_LICENSEEXPIRED - License expired.';
+    ADSERR_DEVICE_LICENSEEXCEEDED          : UDINT  := 16#726;
+    ADSERR_DEVICE_LICENSEEXCEEDED_MSG      : STRING := 'ADSERR_DEVICE_LICENSEEXCEEDED - License exceeded.';
+    ADSERR_DEVICE_LICENSEINVALID           : UDINT  := 16#727;
+    ADSERR_DEVICE_LICENSEINVALID_MSG       : STRING := 'ADSERR_DEVICE_LICENSEINVALID - Invalid license.';
+    ADSERR_DEVICE_LICENSESYSTEMID          : UDINT  := 16#728;
+    ADSERR_DEVICE_LICENSESYSTEMID_MSG      : STRING := 'ADSERR_DEVICE_LICENSESYSTEMID - License problem: System ID is invalid.';
+    ADSERR_DEVICE_LICENSENOTIMELIMIT       : UDINT  := 16#729;
+    ADSERR_DEVICE_LICENSENOTIMELIMIT_MSG   : STRING := 'ADSERR_DEVICE_LICENSENOTIMELIMIT - License not limited in time.';
+    ADSERR_DEVICE_LICENSEFUTUREISSUE       : UDINT  := 16#72A;
+    ADSERR_DEVICE_LICENSEFUTUREISSUE_MSG   : STRING := 'ADSERR_DEVICE_LICENSEFUTUREISSUE - Licensing problem: time in the future.';
+    ADSERR_DEVICE_LICENSETIMETOLONG        : UDINT  := 16#72B;
+    ADSERR_DEVICE_LICENSETIMETOLONG_MSG    : STRING := 'ADSERR_DEVICE_LICENSETIMETOLONG - License period too long.';
+    ADSERR_DEVICE_EXCEPTION                : UDINT  := 16#72C;
+    ADSERR_DEVICE_EXCEPTION_MSG            : STRING := 'ADSERR_DEVICE_EXCEPTION - Exception at system startup.';
+    ADSERR_DEVICE_LICENSEDUPLICATED        : UDINT  := 16#72D;
+    ADSERR_DEVICE_LICENSEDUPLICATED_MSG    : STRING := 'ADSERR_DEVICE_LICENSEDUPLICATED - License file read twice.';
+    ADSERR_DEVICE_SIGNATUREINVALID         : UDINT  := 16#72E;
+    ADSERR_DEVICE_SIGNATUREINVALID_MSG     : STRING := 'ADSERR_DEVICE_SIGNATUREINVALID - Invalid signature.';
+    ADSERR_DEVICE_CERTIFICATEINVALID       : UDINT  := 16#72F;
+    ADSERR_DEVICE_CERTIFICATEINVALID_MSG   : STRING := 'ADSERR_DEVICE_CERTIFICATEINVALID - Invalid certificate.';
+    ADSERR_DEVICE_LICENSEOEMNOTFOUND       : UDINT  := 16#730;
+    ADSERR_DEVICE_LICENSEOEMNOTFOUND_MSG   : STRING := 'ADSERR_DEVICE_LICENSEOEMNOTFOUND - Public key not known from OEM.';
+    ADSERR_DEVICE_LICENSERESTRICTED        : UDINT  := 16#731;
+    ADSERR_DEVICE_LICENSERESTRICTED_MSG    : STRING := 'ADSERR_DEVICE_LICENSERESTRICTED - License not valid for this system ID.';
+    ADSERR_DEVICE_LICENSEDEMODENIED        : UDINT  := 16#732;
+    ADSERR_DEVICE_LICENSEDEMODENIED_MSG    : STRING := 'ADSERR_DEVICE_LICENSEDEMODENIED - Demo license prohibited.';
+    ADSERR_DEVICE_INVALIDFNCID             : UDINT  := 16#733;
+    ADSERR_DEVICE_INVALIDFNCID_MSG         : STRING := 'ADSERR_DEVICE_INVALIDFNCID - Invalid function ID.';
+    ADSERR_DEVICE_OUTOFRANGE               : UDINT  := 16#734;
+    ADSERR_DEVICE_OUTOFRANGE_MSG           : STRING := 'ADSERR_DEVICE_OUTOFRANGE - Outside the valid range.';
+    ADSERR_DEVICE_INVALIDALIGNMENT         : UDINT  := 16#735;
+    ADSERR_DEVICE_INVALIDALIGNMENT_MSG     : STRING := 'ADSERR_DEVICE_INVALIDALIGNMENT - Invalid alignment.';
+    ADSERR_DEVICE_LICENSEPLATFORM          : UDINT  := 16#736;
+    ADSERR_DEVICE_LICENSEPLATFORM_MSG      : STRING := 'ADSERR_DEVICE_LICENSEPLATFORM - Invalid platform level.';
+    ADSERR_DEVICE_FORWARD_PL               : UDINT  := 16#737;
+    ADSERR_DEVICE_FORWARD_PL_MSG           : STRING := 'ADSERR_DEVICE_FORWARD_PL - Context - forward to passive level.';
+    ADSERR_DEVICE_FORWARD_DL               : UDINT  := 16#738;
+    ADSERR_DEVICE_FORWARD_DL_MSG           : STRING := 'ADSERR_DEVICE_FORWARD_DL - Context - forward to dispatch level.';
+    ADSERR_DEVICE_FORWARD_RT               : UDINT  := 16#739;
+    ADSERR_DEVICE_FORWARD_RT_MSG           : STRING := 'ADSERR_DEVICE_FORWARD_RT - Context - forward to real-time.';
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

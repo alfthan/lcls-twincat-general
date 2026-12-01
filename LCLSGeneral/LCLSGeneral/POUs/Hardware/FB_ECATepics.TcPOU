@@ -2,6 +2,20 @@
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_ECATepics" Id="{38ed9c12-1d10-4e74-8cdb-42be0630d47c}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_ECATepics
+(*
+    Presents one EtherCAT slave to EPICS: requests a slave state, reports the
+    resulting device state, and translates the ADS error of the last state
+    request into the sErrorMessage string.
+
+    The ADS error codes and their texts are declared once in
+    GVL_AdsDeviceError and are referenced by name here.
+
+    History:
+    2026-12-01  use named ADS error constants (GVL_AdsDeviceError) and build
+                the error message from them instead of hard-coded numbers
+    2026-09-23  Josue Zamudio: keep the state request PV, poll slave state
+    2026-09-08  Josue Zamudio: add EtherCAT slave state control via EPICS
+ *)
 VAR_INPUT
     sNetId          : T_AmsNetId;
     nSlaveAddr      : UINT;
@@ -100,70 +114,133 @@ IF bCmdReqState AND (bDevError OR (NOT fbsetSlaveState.bBusy)) THEN
     bCmdReqState := FALSE;
 END_IF
 
+// Translate the ADS error of the last state request into a message.
+// Codes and texts are declared once in GVL_AdsDeviceError, so a CASE label
+// and the text it reports come from the same declaration.
 CASE fbsetSlaveState.nErrId OF
-    0: sErrorMessage := '';
-    // --- Device errors (0x700 - 0x739) ---
-    1792: sErrorMessage := 'ADSERR_DEVICE_ERROR - General device error.';
-    1793: sErrorMessage := 'ADSERR_DEVICE_SRVNOTSUPP - Service is not supported by the server.';
-    1794: sErrorMessage := 'ADSERR_DEVICE_INVALIDGRP - Invalid index group.';
-    1795: sErrorMessage := 'ADSERR_DEVICE_INVALIDOFFSET - Invalid index offset.';
-    1796: sErrorMessage := 'ADSERR_DEVICE_INVALIDACCESS - Reading or writing not permitted. ';
-    1797: sErrorMessage := 'ADSERR_DEVICE_INVALIDSIZE - Parameter size not correct.';
-    1798: sErrorMessage := 'ADSERR_DEVICE_INVALIDDATA - Invalid data values.';
-    1799: sErrorMessage := 'ADSERR_DEVICE_NOTREADY - Device is not ready to operate.';
-    1800: sErrorMessage := 'ADSERR_DEVICE_BUSY - Device is busy.';
-    1801: sErrorMessage := 'ADSERR_DEVICE_INVALIDCONTEXT - Invalid operating system context.';
-    1802: sErrorMessage := 'ADSERR_DEVICE_NOMEMORY - Insufficient memory.';
-    1803: sErrorMessage := 'ADSERR_DEVICE_INVALIDPARM - Invalid parameter values.';
-    1804: sErrorMessage := 'ADSERR_DEVICE_NOTFOUND - Not found (files, ...).';
-    1805: sErrorMessage := 'ADSERR_DEVICE_SYNTAX - Syntax error in file or command.';
-    1806: sErrorMessage := 'ADSERR_DEVICE_INCOMPATIBLE - Objects do not match.';
-    1807: sErrorMessage := 'ADSERR_DEVICE_EXISTS - Object already exists.';
-    1808: sErrorMessage := 'ADSERR_DEVICE_SYMBOLNOTFOUND - Symbol not found.';
-    1809: sErrorMessage := 'ADSERR_DEVICE_SYMBOLVERSIONINVALID - Invalid symbol version. This can occur due to an online change. Create a new handle.';
-    1810: sErrorMessage := 'ADSERR_DEVICE_INVALIDSTATE - Device (server) is in invalid state.';
-    1811: sErrorMessage := 'ADSERR_DEVICE_TRANSMODENOTSUPP - AdsTransMode not supported.';
-    1812: sErrorMessage := 'ADSERR_DEVICE_NOTIFYHNDINVALID - Notification handle is invalid.';
-    1813: sErrorMessage := 'ADSERR_DEVICE_CLIENTUNKNOWN - Notification client not registered.';
-    1814: sErrorMessage := 'ADSERR_DEVICE_NOMOREHDLS - No further handle available.';
-    1815: sErrorMessage := 'ADSERR_DEVICE_INVALIDWATCHSIZE - Notification size too large.';
-    1816: sErrorMessage := 'ADSERR_DEVICE_NOTINIT - Device not initialized.';
-    1817: sErrorMessage := 'ADSERR_DEVICE_TIMEOUT - Device has a timeout.';
-    1818: sErrorMessage := 'ADSERR_DEVICE_NOINTERFACE - Interface query failed.';
-    1819: sErrorMessage := 'ADSERR_DEVICE_INVALIDINTERFACE - Wrong interface requested.';
-    1820: sErrorMessage := 'ADSERR_DEVICE_INVALIDCLSID - Class ID is invalid.';
-    1821: sErrorMessage := 'ADSERR_DEVICE_INVALIDOBJID - Object ID is invalid.';
-    1822: sErrorMessage := 'ADSERR_DEVICE_PENDING - Request pending.';
-    1823: sErrorMessage := 'ADSERR_DEVICE_ABORTED - Request is aborted.';
-    1824: sErrorMessage := 'ADSERR_DEVICE_WARNING - Signal warning.';
-    1825: sErrorMessage := 'ADSERR_DEVICE_INVALIDARRAYIDX - Invalid array index.';
-    1826: sErrorMessage := 'ADSERR_DEVICE_SYMBOLNOTACTIVE - Symbol not active.';
-    1827: sErrorMessage := 'ADSERR_DEVICE_ACCESSDENIED - Access denied.';
-    1828: sErrorMessage := 'ADSERR_DEVICE_LICENSENOTFOUND - Missing license.';
-    1829: sErrorMessage := 'ADSERR_DEVICE_LICENSEEXPIRED - License expired.';
-    1830: sErrorMessage := 'ADSERR_DEVICE_LICENSEEXCEEDED - License exceeded.';
-    1831: sErrorMessage := 'ADSERR_DEVICE_LICENSEINVALID - Invalid license.';
-    1832: sErrorMessage := 'ADSERR_DEVICE_LICENSESYSTEMID - License problem: System ID is invalid.';
-    1833: sErrorMessage := 'ADSERR_DEVICE_LICENSENOTIMELIMIT - License not limited in time.';
-    1834: sErrorMessage := 'ADSERR_DEVICE_LICENSEFUTUREISSUE - Licensing problem: time in the future.';
-    1835: sErrorMessage := 'ADSERR_DEVICE_LICENSETIMETOLONG - License period too long.';
-    1836: sErrorMessage := 'ADSERR_DEVICE_EXCEPTION - Exception at system startup.';
-    1837: sErrorMessage := 'ADSERR_DEVICE_LICENSEDUPLICATED - License file read twice.';
-    1838: sErrorMessage := 'ADSERR_DEVICE_SIGNATUREINVALID - Invalid signature.';
-    1839: sErrorMessage := 'ADSERR_DEVICE_CERTIFICATEINVALID - Invalid certificate.';
-    1840: sErrorMessage := 'ADSERR_DEVICE_LICENSEOEMNOTFOUND - Public key not known from OEM.';
-    1841: sErrorMessage := 'ADSERR_DEVICE_LICENSERESTRICTED - License not valid for this system ID.';
-    1842: sErrorMessage := 'ADSERR_DEVICE_LICENSEDEMODENIED - Demo license prohibited.';
-    1843: sErrorMessage := 'ADSERR_DEVICE_INVALIDFNCID - Invalid function ID.';
-    1844: sErrorMessage := 'ADSERR_DEVICE_OUTOFRANGE - Outside the valid range.';
-    1845: sErrorMessage := 'ADSERR_DEVICE_INVALIDALIGNMENT - Invalid alignment.';
-    1846: sErrorMessage := 'ADSERR_DEVICE_LICENSEPLATFORM - Invalid platform level.';
-    1847: sErrorMessage := 'ADSERR_DEVICE_FORWARD_PL - Context - forward to passive level.';
-    1848: sErrorMessage := 'ADSERR_DEVICE_FORWARD_DL - Context - forward to dispatch level.';
-    1849: sErrorMessage := 'ADSERR_DEVICE_FORWARD_RT - Context - forward to real-time.';
+    GVL_AdsDeviceError.ADSERR_NOERR:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_NOERR_MSG;
+
+    // --- Device errors (16#700 - 16#739) ---
+    GVL_AdsDeviceError.ADSERR_DEVICE_ERROR:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_ERROR_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_SRVNOTSUPP:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_SRVNOTSUPP_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDGRP:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDGRP_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDOFFSET:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDOFFSET_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDACCESS:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDACCESS_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDSIZE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDSIZE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDDATA:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDDATA_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_NOTREADY:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_NOTREADY_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_BUSY:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_BUSY_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDCONTEXT:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDCONTEXT_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_NOMEMORY:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_NOMEMORY_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDPARM:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDPARM_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_NOTFOUND:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_NOTFOUND_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_SYNTAX:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_SYNTAX_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INCOMPATIBLE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INCOMPATIBLE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_EXISTS:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_EXISTS_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_SYMBOLNOTFOUND:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_SYMBOLNOTFOUND_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_SYMBOLVERSIONINVALID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_SYMBOLVERSIONINVALID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDSTATE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDSTATE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_TRANSMODENOTSUPP:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_TRANSMODENOTSUPP_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_NOTIFYHNDINVALID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_NOTIFYHNDINVALID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_CLIENTUNKNOWN:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_CLIENTUNKNOWN_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_NOMOREHDLS:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_NOMOREHDLS_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDWATCHSIZE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDWATCHSIZE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_NOTINIT:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_NOTINIT_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_TIMEOUT:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_TIMEOUT_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_NOINTERFACE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_NOINTERFACE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDINTERFACE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDINTERFACE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDCLSID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDCLSID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDOBJID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDOBJID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_PENDING:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_PENDING_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_ABORTED:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_ABORTED_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_WARNING:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_WARNING_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDARRAYIDX:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDARRAYIDX_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_SYMBOLNOTACTIVE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_SYMBOLNOTACTIVE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_ACCESSDENIED:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_ACCESSDENIED_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSENOTFOUND:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSENOTFOUND_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEEXPIRED:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEEXPIRED_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEEXCEEDED:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEEXCEEDED_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEINVALID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEINVALID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSESYSTEMID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSESYSTEMID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSENOTIMELIMIT:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSENOTIMELIMIT_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEFUTUREISSUE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEFUTUREISSUE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSETIMETOLONG:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSETIMETOLONG_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_EXCEPTION:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_EXCEPTION_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEDUPLICATED:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEDUPLICATED_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_SIGNATUREINVALID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_SIGNATUREINVALID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_CERTIFICATEINVALID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_CERTIFICATEINVALID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEOEMNOTFOUND:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEOEMNOTFOUND_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSERESTRICTED:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSERESTRICTED_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEDEMODENIED:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEDEMODENIED_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDFNCID:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDFNCID_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_OUTOFRANGE:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_OUTOFRANGE_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDALIGNMENT:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_INVALIDALIGNMENT_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEPLATFORM:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_LICENSEPLATFORM_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_FORWARD_PL:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_FORWARD_PL_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_FORWARD_DL:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_FORWARD_DL_MSG;
+    GVL_AdsDeviceError.ADSERR_DEVICE_FORWARD_RT:
+        sErrorMessage := GVL_AdsDeviceError.ADSERR_DEVICE_FORWARD_RT_MSG;
 
     ELSE
-    sErrorMessage := 'Unknown ADS error code.';
+        sErrorMessage := 'Unknown ADS error code.';
 END_CASE
 
 IF fbgetStatusTimer.Q THEN
