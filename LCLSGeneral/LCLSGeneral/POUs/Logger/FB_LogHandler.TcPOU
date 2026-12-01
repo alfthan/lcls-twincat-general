@@ -2,6 +2,15 @@
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_LogHandler" Id="{3f56ea05-5d12-4cf3-aa32-b1078ff3baf8}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_LogHandler
+(*
+    Central log handler: owns the UDP socket to the log host, one FB_Listener
+    per TwinCAT event class, and the global log message circuit breaker.
+
+    History:
+        2026-12-01: aggregates the listeners' latched event-text timeout fault
+                    and distributes the acknowledge input to every listener
+                    (audit finding #1302).
+*)
 VAR_INPUT
 
     {attribute 'pytmc' := '
@@ -34,8 +43,25 @@ VAR_INPUT
     '}
     fbLCLSListener 	: FB_Listener;
 
+    // Acknowledge the latched event-text timeout fault of all listeners (rising edge)
+    {attribute 'pytmc' := '
+        pv: AckEventTextTimeout
+        io: io
+        field: DESC Acknowledge the event text request watchdog fault
+    '}
+    bAckEventTextTimeout : BOOL;
+
 END_VAR
 VAR_OUTPUT
+    // Latched fault: at least one listener abandoned an event-text request because
+    // its watchdog expired. Mirrors the per-listener flags until they are
+    // acknowledged through bAckEventTextTimeout.
+    {attribute 'pytmc' := '
+        pv: EventTextTimeout
+        io: i
+        field: DESC Latched fault: an event text request timed out
+    '}
+    bEventTextTimeout	:	BOOL;
 END_VAR
 
 VAR
@@ -70,6 +96,8 @@ VAR
     tofTrickleBreakerPre : TOF := (PT:=T#1s);
     tonTrickleBreaker : TON := (PT := GVL_Logger.nTrickleTripTime);
     bTripCon : BOOL;
+
+    bListenerFault : BOOL; // Aggregate of the listeners' latched text-timeout faults
 END_VAR
 
 VAR CONSTANT
@@ -142,11 +170,17 @@ END_IF
 CircuitBreaker();
 
 (* Poke all of the listeners *)
+bListenerFault := FALSE;
 FOR nI := 0 TO nNumListeners - 1 DO
     fbListener REF= fbListeners[nI]^;
+    fbListener.bAckEventTextTimeout := bAckEventTextTimeout;
     fbListener.Execute();
     fbListener.PublishEvents();
-END_FOR]]></ST>
+    // Each listener keeps its own fault latched until it is acknowledged, so the
+    // aggregate stays set exactly as long as one listener still reports it
+    bListenerFault := bListenerFault OR fbListener.bEventTextTimeout;
+END_FOR
+bEventTextTimeout := bListenerFault;]]></ST>
     </Implementation>
     <Action Name="CircuitBreaker" Id="{507d90b1-d1d6-4cc3-b632-e6c3c5e13942}">
       <Implementation>

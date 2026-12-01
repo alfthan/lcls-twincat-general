@@ -3,6 +3,7 @@
   <DUT Name="ST_PendingEvent" Id="{abbfd234-3623-42a3-aa27-c85d027ac193}">
     <Declaration><![CDATA[TYPE ST_PendingEvent :
 STRUCT
+    (* One event waiting to be published by FB_Listener *)
 
     {attribute 'pytmc' := '
         pv:
@@ -10,6 +11,12 @@ STRUCT
     stEventInfo			:	ST_LoggingEventInfo;
     bInUse				:	BOOL;
     fbRequestEventText	:	FB_RequestEventText;
+
+    // Watchdog on the asynchronous event-text request above. It times while the
+    // request is busy; on expiry FB_Listener.PublishEvents() publishes the event
+    // with a placeholder message and raises its latched event-text timeout fault,
+    // so a request that never completes cannot stall logging forever.
+    tonRequestTimeout	:	TON;
 
 END_STRUCT
 END_TYPE

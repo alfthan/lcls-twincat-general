@@ -2,13 +2,46 @@
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_Listener" Id="{50ed088d-9a7d-4c16-86a9-e90b487e4982}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_Listener EXTENDS FB_ListenerBase
+(*
+    Listener for one TwinCAT event class.
+
+    FB_ListenerBase delivers the event callbacks (OnAlarmRaised,
+    OnAlarmConfirmed, OnAlarmCleared, OnMessageSent), each of which stores the
+    event as an ST_PendingEvent entry. PublishEvents() is called every cycle,
+    resolves the event text asynchronously and publishes the event as a JSON
+    document.
+
+    History:
+        2026-12-01: pending event-text requests are bounded by a per-event
+                    watchdog (GVL_Logger.tEventTextTimeout) and surface as the
+                    latched fault bEventTextTimeout (audit finding #1302).
+*)
 VAR_INPUT
+    // Acknowledge the latched event-text timeout fault (rising edge only)
+    bAckEventTextTimeout	:	BOOL;
 END_VAR
 
 VAR_OUTPUT
+    // Latched fault: an event-text request exceeded GVL_Logger.tEventTextTimeout
+    // and the event was published with a placeholder message instead
+    {attribute 'pytmc' := '
+        pv: EventTextTimeout
+        io: i
+        field: DESC Latched fault: an event text request timed out
+    '}
+    bEventTextTimeout		:	BOOL;
+
+    // Total number of event-text requests abandoned because of the watchdog
+    {attribute 'pytmc' := '
+        pv: EventTextTimeouts
+        io: i
+        field: DESC Count of event text requests abandoned on watchdog expiry
+    '}
+    nCntEventTextTimeouts	:	UDINT;
 END_VAR
 
 VAR
+    rtAckEventTextTimeout	:	R_TRIG; // Edge detect for the fault acknowledge input
     nEventIdx			:	UINT := 0;
     nPendingEvents		:	UINT := 0;
 
@@ -178,12 +211,28 @@ StoreEvent(fbEvent, eEventType:=E_LogEventType.MessageSent);]]></ST>
       </Implementation>
     </Method>
     <Method Name="PublishEvents" Id="{1115676e-addb-46ec-b8e8-a33da372678d}">
-      <Declaration><![CDATA[METHOD PublishEvents : HRESULT
+      <Declaration><![CDATA[(*
+    Publish all pending events whose message text is available.
+
+    The event-text request of Tc3_EventLogger answers asynchronously, so this
+    method is called once per PLC cycle and returns immediately for events that
+    are still waiting on their text. Every pending event owns a watchdog
+    (ST_PendingEvent.tonRequestTimeout, PT = GVL_Logger.tEventTextTimeout) that
+    runs only while its request is busy. When the watchdog expires the event is
+    published with a placeholder text instead, the failure is counted in
+    nCntEventTextTimeouts, an error is reported through ADSLOGSTR and the
+    latched fault bEventTextTimeout is raised; the request is not waited on any
+    further. The fault stays set until bAckEventTextTimeout acknowledges it.
+
+    Returns 0 on success and 1 if an event-text request timed out.
+*)
+METHOD PublishEvents : HRESULT
 VAR
     nEvent				:	UINT;
     stPendingEvent		:	REFERENCE TO ST_PendingEvent;
     stEventInfo			:	REFERENCE TO ST_LoggingEventInfo;
     fbRequestEventText	:	REFERENCE TO FB_RequestEventText;
+    bTimedOut			:	BOOL;
 END_VAR
 
 VAR_INST
@@ -195,6 +244,14 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[
+PublishEvents := 0;
+
+// Acknowledge the latched event-text timeout fault (rising edge only)
+rtAckEventTextTimeout(CLK := bAckEventTextTimeout);
+IF rtAckEventTextTimeout.Q THEN
+    bEventTextTimeout := FALSE;
+END_IF
+
 IF nPendingEvents = 0 THEN
     RETURN;
 END_IF
@@ -208,10 +265,31 @@ FOR nEvent := 0 TO nMaxEvents - 1 DO
     fbRequestEventText REF= stPendingEvent.fbRequestEventText;
     stEventInfo 	   REF= stPendingEvent.stEventInfo;
 
+    // Watchdog for this event only: it times while its asynchronous request is busy
+    stPendingEvents[nEvent].tonRequestTimeout(
+        IN := fbRequestEventText.bBusy,
+        PT := GVL_Logger.tEventTextTimeout);
+    bTimedOut := stPendingEvents[nEvent].tonRequestTimeout.Q;
+
     IF fbRequestEventText.bError THEN
         stEventInfo.Msg := '(Unable to retrieve message)';
     ELSIF NOT fbRequestEventText.bBusy THEN
         fbRequestEventText.GetString(stEventInfo.msg, SIZEOF(stEventInfo.msg));
+    ELSIF bTimedOut THEN
+        (* The request never cleared busy: publish what we know about the event and
+           give up on its text so that logging and alarm publication keep flowing *)
+        stEventInfo.msg := '(Unable to retrieve message: request timed out)';
+        nCntEventTextTimeouts := nCntEventTextTimeouts + 1;
+        IF NOT bEventTextTimeout THEN
+            // Report the fault once, not once per affected event
+            ADSLOGSTR(
+                msgCtrlMask := ADSLOG_MSGTYPE_ERROR,
+                msgFmtStr   := '[Logger] Event text request timed out for event ID %s',
+                strArg      := UDINT_TO_STRING(stEventInfo.id),
+            );
+        END_IF
+        bEventTextTimeout := TRUE;
+        PublishEvents := 1;
     ELSE
         CONTINUE;
     END_IF
@@ -227,7 +305,8 @@ FOR nEvent := 0 TO nMaxEvents - 1 DO
         SendMessage(sMessage:=ADR(sJsonDoc));
     END_IF
 
-    // Mark as not in use, and fill in this event in the next StoreEvent call
+    // Release the slot and restart the watchdog for its next occupant
+    stPendingEvents[nEvent].tonRequestTimeout(IN := FALSE);
     nPendingEvents			:= nPendingEvents - 1;
     stPendingEvent.bInUse 	:= FALSE;
     nEventIdx 				:= nEvent;
