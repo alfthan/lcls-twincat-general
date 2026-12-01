@@ -5,6 +5,7 @@
 (*
     Communicate with a serial device connected to an EL6XXX
     2019-10-09 Zachary Lentz and Jackson Sheppard
+    2026-12-01 Scirix Agent: validate the VAR_IN_OUT serial images before use
 
     May contain assumptions about the device we wrote it for, potentially will need to be adjusted
 *)
@@ -103,7 +104,21 @@ VAR
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[fbEL6Ctrl(
+      <ST><![CDATA[// Entry guard: stIn_EL6/stOut_EL6 are VAR_IN_OUT references to the EL6 process
+// data images. If either reference is unbound, ADR() yields an invalid pointer
+// that the vendor block would dereference. Latch a fault, drop any pending
+// request and stay idle instead of calling fbEL6Ctrl.
+IF NOT __ISVALIDREF(stIn_EL6) OR NOT __ISVALIDREF(stOut_EL6) THEN
+    bEL6CtrlError := TRUE;
+    eEL6CtrlErrorID := COMERROR_INVALIDPOINTER;
+    eSerialLineErrorID := eEL6CtrlErrorID;
+    bSend := FALSE;
+    bDone := FALSE;
+    nStep := 0;
+    RETURN;
+END_IF
+
+fbEL6Ctrl(
     Mode:= SERIALLINEMODE_EL6_22B,
     pComIn:= ADR(stIn_EL6),
     pComOut:= ADR(stOut_EL6),
