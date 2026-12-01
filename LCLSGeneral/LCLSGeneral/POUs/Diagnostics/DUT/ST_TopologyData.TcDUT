@@ -1,14 +1,15 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <DUT Name="ST_TopologyData" Id="{5d08a84e-1f56-46ac-aaa4-2ed7c29c3705}">
-    <Declaration><![CDATA[TYPE ST_TopologyData :
+    <Declaration><![CDATA[(* Per-slave record of the EtherCAT master's topology data block. FB_EtherCATDiag.M_GetTopoData() reads one record per slave directly into an array of this type with an ADS read (index group 16#22, index offset 0), so member order, types and sizes follow the master's data block exactly - do not add, remove or reorder members. Address members are 16-bit EtherCAT addressing values (unitless) and every value is reported by the master, none is computed by this project. *)
+TYPE ST_TopologyData :
 STRUCT
-    iOwnPhysicalAddr 	: UINT;
-    iOwnAutoIncAddr		: UINT;
-    stPhysicalAddr		: ST_PortAddr;
-    stAutoIncAddr		: ST_PortAddr;
-    iPortDelay			: ARRAY [0..2] OF UDINT; (* EC_AD, EC_DB, EC_BC *)
-    iReserved			: ARRAY [0..7] OF UDINT;
+    iOwnPhysicalAddr 	: UINT;	(* Physical (topology) address the master assigned to this slave; M_GetTopoData() compares it against the port addresses to locate the slave that sits on a given port; 16-bit EtherCAT address, unitless *)
+    iOwnAutoIncAddr		: UINT;	(* Auto-increment address of this slave, i.e. its position in the EtherCAT ring counted from the first slave; 16-bit EtherCAT address, unitless; not used by this project *)
+    stPhysicalAddr		: ST_PortAddr;	(* Physical (topology) address of the slave connected to each port of this slave (portA/portB/portC/portD), 0 = no slave connected to that port; 16-bit EtherCAT addresses, unitless; M_GetTopoData() walks the topology with portB/portC/portD *)
+    stAutoIncAddr		: ST_PortAddr;	(* Auto-increment (ring position) address of the slave connected to each port of this slave (portA/portB/portC/portD), 0 = no slave connected to that port; 16-bit EtherCAT addresses, unitless; not used by this project *)
+    iPortDelay			: ARRAY [0..2] OF UDINT;	(* Port delay reported for this slave in the master's topology data block: [0] EC_AD, [1] EC_DB, [2] EC_BC (the path labels of the original definition); unit: raw delay counts exactly as reported, this project never converts them to a time; not used by this project *)
+    iReserved			: ARRAY [0..7] OF UDINT;	(* Reserved space of the master's topology data block, not interpreted by this code; not read and not written by this project - leave untouched; contents undefined here, no unit *)
 END_STRUCT
 END_TYPE]]></Declaration>
   </DUT>
