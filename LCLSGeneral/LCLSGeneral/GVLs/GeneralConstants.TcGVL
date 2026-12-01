@@ -9,6 +9,11 @@ VAR_GLOBAL CONSTANT
     // You can make this smaller if you want to use less memory in your program in exchange for limiting your max state count
     // You can make this larger if you want to use states-based FBs sized beyond the EPICS enum limit
     MAX_STATES: UINT := 15;
+
+    // Number of messages retained by ST_fbDiagnostics (the asResults ring buffer depth).
+    // Declared here only, so the asResults array bound and the resultIdx UpperLimit
+    // rollover limit cannot disagree if the depth is changed.
+    cDiagnosticsMaxResults: INT := 20;
 END_VAR
 ]]></Declaration>
   </GVL>
