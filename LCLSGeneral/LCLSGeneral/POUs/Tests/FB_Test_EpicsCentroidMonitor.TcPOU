@@ -11,7 +11,8 @@ VAR
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[TestBasics();]]></ST>
+      <ST><![CDATA[TestBasics();
+TestDisabled();]]></ST>
     </Implementation>
     <Method Name="TestBasics" Id="{2953f222-cbed-4db0-9aaa-214604e5b113}">
       <Declaration><![CDATA[METHOD TestBasics
@@ -62,22 +63,64 @@ nCount := nCount + 1;
 WriteCentroidValue(fbMonitor:=fbMonitor, fX:=0.0, fY:=0.0, nCount:=nCount, nX_Severity:=2, nY_Severity:=0, nCount_Severity:=0, tLastUpdate:=T#0.2S);
 fbMonitor(fMinimumValidChange:=0.0);
 AssertFalse(fbMonitor.bValid, Message:='Invalid data - x severity');
+AssertFalse(fbMonitor.bIsUpdating, Message:='Invalid data must not report updating - x severity');
 
 nCount := nCount + 1;
 WriteCentroidValue(fbMonitor:=fbMonitor, fX:=0.1, fY:=0.1, nCount:=nCount, nX_Severity:=0, nY_Severity:=2, nCount_Severity:=0, tLastUpdate:=T#0.2S);
 fbMonitor(fMinimumValidChange:=0.0);
 AssertFalse(fbMonitor.bValid, Message:='Invalid data - y severity');
+AssertFalse(fbMonitor.bIsUpdating, Message:='Invalid data must not report updating - y severity');
 
 nCount := nCount + 1;
 WriteCentroidValue(fbMonitor:=fbMonitor, fX:=0.2, fY:=0.2, nCount:=nCount, nX_Severity:=0, nY_Severity:=0, nCount_Severity:=2, tLastUpdate:=T#0.2S);
 fbMonitor(fMinimumValidChange:=0.0);
 AssertFalse(fbMonitor.bValid, Message:='Invalid data - count severity');
+AssertFalse(fbMonitor.bIsUpdating, Message:='Invalid data must not report updating - count severity');
 
 nCount := nCount + 1;
 WriteCentroidValue(fbMonitor:=fbMonitor, fX:=0.0, fY:=0.0, nCount:=nCount, nX_Severity:=0, nY_Severity:=0, nCount_Severity:=0, tLastUpdate:=T#0.1S);
 fbMonitor(fMinimumValidChange:=0.0);
 AssertTrue(fbMonitor.bValid, Message:='Data valid');
 AssertTrue(fbMonitor.bIsUpdating, Message:='Data valid and updating');
+
+TEST_FINISHED();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TestDisabled" Id="{50bafe2e-8604-4ea3-bc12-b18c3b97987b}">
+      <Declaration><![CDATA[METHOD TestDisabled
+VAR_INPUT
+END_VAR
+VAR_INST
+    fbMonitor : FB_EpicsCentroidMonitor;
+    nCount : INT := 0;
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TEST('Disabled');
+
+nCount := nCount + 1;
+WriteCentroidValue(fbMonitor:=fbMonitor, fX:=1.0, fY:=1.0, nCount:=nCount, nX_Severity:=0, nY_Severity:=0, nCount_Severity:=0, tLastUpdate:=T#0S);
+fbMonitor(bEnable:=TRUE, fMinimumValidChange:=0.0);
+
+nCount := nCount + 1;
+WriteCentroidValue(fbMonitor:=fbMonitor, fX:=1.5, fY:=1.5, nCount:=nCount, nX_Severity:=0, nY_Severity:=0, nCount_Severity:=0, tLastUpdate:=T#0S);
+fbMonitor(bEnable:=TRUE, fMinimumValidChange:=0.0);
+AssertTrue(fbMonitor.bIsUpdating, Message:='Centroid updating before disabling');
+
+(* Disabling must clear both status outputs immediately *)
+fbMonitor(bEnable:=FALSE);
+AssertFalse(fbMonitor.bValid, Message:='Disabled: data must not be reported valid');
+AssertFalse(fbMonitor.bIsUpdating, Message:='Disabled: must not report updating');
+
+(* Re-enabling refreshes validity but must not resurrect the pre-disable frame *)
+fbMonitor(bEnable:=TRUE, fMinimumValidChange:=0.0);
+AssertTrue(fbMonitor.bValid, Message:='Re-enabled: data valid again');
+AssertFalse(fbMonitor.bIsUpdating, Message:='Re-enabled: no stale update before a new frame');
+
+nCount := nCount + 1;
+WriteCentroidValue(fbMonitor:=fbMonitor, fX:=2.0, fY:=2.0, nCount:=nCount, nX_Severity:=0, nY_Severity:=0, nCount_Severity:=0, tLastUpdate:=T#0S);
+fbMonitor(bEnable:=TRUE, fMinimumValidChange:=0.0);
+AssertTrue(fbMonitor.bIsUpdating, Message:='Re-enabled: updating again after a new frame');
 
 TEST_FINISHED();
 ]]></ST>

@@ -81,8 +81,25 @@
     What needs to happen for ``bIsUpdating`` to be TRUE?
 
     - All items from the above "new centroid values"
+    - ``bEnable`` = ``TRUE``
+    - ``bValid`` = ``TRUE`` - that is, NO_ALARM severities for all linked PVs
     - Frame time below fMaximumFrameTime
     - Centroid X and Y values above fMinimumValidChange
+
+    How do ``bValid``, ``bIsUpdating`` and ``bEnable`` relate?
+
+    - ``bIsUpdating`` implies ``bValid``: a non-NO_ALARM severity on any linked
+      PV never reports as updating, so ``IF fbCentroid.bIsUpdating THEN`` is a
+      sufficient check.  (The ``bValid`` test in the example above is therefore
+      redundant, but harmless.)
+    - ``bEnable`` = ``FALSE`` holds both ``bValid`` and ``bIsUpdating`` at
+      ``FALSE`` and restarts the frame bookkeeping.  On re-enabling,
+      ``bIsUpdating`` stays ``FALSE`` until a new frame arrives; a frame seen
+      before disabling is never reported as a current update.
+    - The EPICS links are not polled while ``bEnable`` is ``FALSE``:
+      ``fCentroidX``, ``fCentroidY`` and ``nArrayCount`` keep their last values
+      and must not be interpreted as live data, and ``fFrameTime`` is reset to
+      the ``1000`` second "no frame seen" sentinel used at startup.
 
 *)
 FUNCTION_BLOCK FB_EpicsCentroidMonitor
@@ -151,6 +168,7 @@ VAR
     // Time of the last frame update
     tLastUpdate: TIME;
 
+    // Initialized? (FALSE after reset or while disabled; the init block runs once afterwards.)
     bInit : BOOL;
     // Did we see a frame update yet? (FALSE at startup; TRUE after first frame.)
     bSawFrame : BOOL;
@@ -162,7 +180,13 @@ VAR
 END_VAR]]></Declaration>
     <Implementation>
       <ST><![CDATA[IF NOT bEnable THEN
+    (* Disabled: hold the status outputs in their safe (FALSE) state and do
+       not poll the EPICS links.  bInit is cleared so that re-enabling starts
+       from a fresh baseline: a frame seen before disabling is never reported
+       as a current update. *)
     bValid := FALSE;
+    bIsUpdating := FALSE;
+    bInit := FALSE;
     RETURN;
 END_IF
 
@@ -217,7 +241,14 @@ IF bHaveNewFrame THEN
     fLastCentroidY := fCentroidY;
 END_IF
 
-bIsUpdating := bSawFrame AND (fFrameTime <= fMaximumFrameTime) AND bAboveThreshold;]]></ST>
+(* bIsUpdating is only ever TRUE for data we consider valid: invalid
+   (non-NO_ALARM) link data never reports as updating. *)
+bIsUpdating := (
+    bValid AND
+    bSawFrame AND
+    (fFrameTime <= fMaximumFrameTime) AND
+    bAboveThreshold
+);]]></ST>
     </Implementation>
   </POU>
 </TcPlcObject>
