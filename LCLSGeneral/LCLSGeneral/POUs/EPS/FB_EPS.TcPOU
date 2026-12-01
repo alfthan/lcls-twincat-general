@@ -3,7 +3,7 @@
   <POU Name="FB_EPS" Id="{0c78cf58-96ea-4c52-b0ca-64b7290d1ef9}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_EPS
 VAR_IN_OUT
-    eps : DUT_EPS;
+    eps : ST_EPS;
 END_VAR
 VAR_OUTPUT
 END_VAR

@@ -84,10 +84,10 @@
     <Compile Include="Data types\Misc\ST_System.TcDUT">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="DUTs\DUT_EPS.TcDUT">
+    <Compile Include="DUTs\E_ECAT_STATES.TcDUT">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="DUTs\E_ECAT_STATES.TcDUT">
+    <Compile Include="DUTs\ST_EPS.TcDUT">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="GVLs\DefaultGlobals.TcGVL">
