@@ -90,6 +90,15 @@
     <Compile Include="DUTs\E_ECAT_STATES.TcDUT">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="DUTs\ST_ECATAutoRestart_Interface.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\ST_EL6_Com_Interface.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\ST_XKoyoPLCModbus_Interface.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="GVLs\DefaultGlobals.TcGVL">
       <SubType>Code</SubType>
       <LinkAlways>true</LinkAlways>

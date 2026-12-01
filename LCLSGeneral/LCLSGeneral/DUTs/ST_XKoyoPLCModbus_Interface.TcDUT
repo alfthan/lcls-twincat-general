@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_XKoyoPLCModbus_Interface" Id="{3ae61a12-361f-416a-9e2c-e78dec377e54}">
+    <Declaration><![CDATA[(* Complete command and status interface of FB_XKoyoPLCModbus.
+
+   Usage: the caller declares one ST_XKoyoPLCModbus_Interface instance and
+   passes it to FB_XKoyoPLCModbus.iq_stKoyo. The command block (which PLC to
+   poll and how often) and the status block (coil image, response/error flags)
+   both live in that one struct, so the block exposes no separate
+   VAR_INPUT/VAR_OUTPUT terminals.
+
+   History
+   2026-12-01  Interface refactor: the individual VAR_INPUT (i_tRetryTime,
+               i_sIPAddr) and VAR_OUTPUT (q_xNoPLCResponse, q_anPLCResponse,
+               q_xError) terminals were replaced by this single struct, used
+               as the sole VAR_IN_OUT interface.
+*)
+TYPE ST_XKoyoPLCModbus_Interface :
+STRUCT
+    // ---------- Command / configuration ----------
+    i_tRetryTime: TIME := T#10S; // Retry time if modbus transaction fails
+    i_sIPAddr: STRING[15]; // IP address of the Koyo PLC
+
+    // ---------- Status ----------
+    q_xNoPLCResponse: BOOL := TRUE; // Could not reach the PLC if true
+    q_anPLCResponse: ARRAY [0..20] OF BYTE; // Buffer of coils retrieved from the other PLC
+    q_xError: BOOL := FALSE; // Transaction or other error
+END_STRUCT
+END_TYPE]]></Declaration>
+  </DUT>
+</TcPlcObject>

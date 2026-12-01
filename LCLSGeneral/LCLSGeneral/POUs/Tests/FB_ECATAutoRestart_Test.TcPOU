@@ -5,6 +5,9 @@
 FUNCTION_BLOCK FB_ECATAutoRestart_Test EXTENDS TcUnit.FB_TestSuite
 VAR
     fbECATAutoRestart : FB_ECATAutoRestart;
+    // Command and status interface of the block under test; the block keeps a
+    // reference to it, so it lives here and not inside a test method
+    stEcatAutoRestart : ST_ECATAutoRestart_Interface;
 
     fbTON_TestTimer		: TON;
     bStartTest			: BOOL := FALSE;
@@ -195,11 +198,14 @@ TEST('TestBadAddressExpectError');
 
 FOR nIndex := 1 TO 6 DO
 
-    fbECATAutoRestart(sNetId:='1.0.0.0.1',
-                    nSlaveAddr:=11101,
-                    bEnable:= TRUE,
-                    bError=>bError,
-                    nErrorId=>bErrorId);
+    stEcatAutoRestart.sNetId := '1.0.0.0.1';
+    stEcatAutoRestart.nSlaveAddr := 11101;
+    stEcatAutoRestart.bEnable := TRUE;
+
+    fbECATAutoRestart(iq_stEcatAutoRestart := stEcatAutoRestart);
+
+    bError := stEcatAutoRestart.bError;
+    bErrorId := stEcatAutoRestart.nErrorId;
 
 
     IF bError THEN

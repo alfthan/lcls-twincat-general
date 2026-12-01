@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_ECATAutoRestart_Interface" Id="{2d960bd7-f226-454f-87c5-dc7e58f63775}">
+    <Declaration><![CDATA[(* Complete command and status interface of FB_ECATAutoRestart.
+
+   Usage: the caller declares one ST_ECATAutoRestart_Interface instance and
+   passes it to FB_ECATAutoRestart.iq_stEcatAutoRestart. The command block
+   (which slave to supervise, whether to run, how many retries are allowed)
+   and the status block (error flag and error id) both live in that one struct,
+   so the block exposes no separate command/status terminals.
+
+   History
+   2026-12-01  Interface refactor: the individual VAR_INPUT (sNetId,
+               nSlaveAddr, bEnable, nMaxErrorCount) and VAR_OUTPUT (bError,
+               nErrorId) terminals were replaced by this single struct, used
+               as the sole VAR_IN_OUT interface.
+*)
+TYPE ST_ECATAutoRestart_Interface :
+STRUCT
+    // ---------- Command / configuration ----------
+    sNetId: T_AmsNetId; // AMS NetId of the EtherCAT master that holds the slave
+    nSlaveAddr: UINT; // EtherCAT address of the slave to supervise
+    bEnable: BOOL; // TRUE while the auto-restart supervision is enabled
+    nMaxErrorCount: INT := 5; // Stop trying to change state after this many tries
+
+    // ---------- Status ----------
+    bError: BOOL; // TRUE while the supervision is in error
+    nErrorId: UDINT; // ADS error id of the last failed request, 0 when healthy
+END_STRUCT
+END_TYPE]]></Declaration>
+  </DUT>
+</TcPlcObject>

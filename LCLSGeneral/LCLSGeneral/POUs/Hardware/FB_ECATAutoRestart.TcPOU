@@ -3,17 +3,40 @@
   <POU Name="FB_ECATAutoRestart" Id="{7eb4a159-5b39-429e-b4d6-be42c06ba58e}" SpecialFunc="None">
     <Declaration><![CDATA[
 FUNCTION_BLOCK FB_ECATAutoRestart
-VAR_INPUT
-    sNetId          : T_AmsNetId;
-    nSlaveAddr      : UINT;
-    bEnable 	    : BOOL;
-    nMaxErrorCount  : INT := 5; // Stop Trying to Change state after this many tries
-END_VAR
+(*
+    Supervises one EtherCAT slave: when the slave drops out of OP the block walks
+    it back up the state sequence (BOOTSTRAP -> INIT -> PREOP -> SAFEOP -> OP) and,
+    after a configurable number of failed attempts, stops trying and latches an
+    error.
+
+    Usage:
+        stEcatAutoRestart : ST_ECATAutoRestart_Interface;
+        fbEcatAutoRestart : FB_ECATAutoRestart;
+        ...
+        stEcatAutoRestart.sNetId     := '5.6.7.8.1.1';
+        stEcatAutoRestart.nSlaveAddr := 1001;
+        stEcatAutoRestart.bEnable    := TRUE;
+        fbEcatAutoRestart(iq_stEcatAutoRestart := stEcatAutoRestart);
+        // Read the status back from the same struct:
+        xError   := stEcatAutoRestart.bError;
+        nErrorId := stEcatAutoRestart.nErrorId;
+
+    Objectives:
+        - One VAR_IN_OUT interface struct carries every command and status field;
+          the block exposes no separate VAR_INPUT/VAR_OUTPUT terminals.
+        - Supervision is non-blocking: one ADS request at a time, each bounded by
+          a finite timeout (T#5s on the state request).
+        - Faults stay latched and clear only once the block is returned to its
+          idle state with bEnable dropped.
+
+    History:
+        2026-12-01  Interface refactor: the sNetId/nSlaveAddr/bEnable/
+                    nMaxErrorCount inputs and the bError/nErrorId outputs were
+                    replaced by the single VAR_IN_OUT interface struct.
+*)
 VAR_IN_OUT
-END_VAR
-VAR_OUTPUT
-    bError 		: BOOL;
-    nErrorId	: UDINT;
+    // Complete command and status interface (see ST_ECATAutoRestart_Interface)
+    iq_stEcatAutoRestart: ST_ECATAutoRestart_Interface;
 END_VAR
 VAR
     nStateMachineState      : INT := 1;
@@ -29,7 +52,13 @@ END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[
-StateMachine(bEnable:=bEnable,
+// Guard against an unassigned interface reference before touching any member
+IF NOT __ISVALIDREF(iq_stEcatAutoRestart) THEN
+    RETURN;
+END_IF
+
+StateMachine(bEnable:=iq_stEcatAutoRestart.bEnable,
+    nMaxErrorCount := iq_stEcatAutoRestart.nMaxErrorCount,
     bfbGetBusy := fbgetSlaveState.bBusy,
     bfbGetUpdatedState => fbgetSlaveState.bExecute,
     bfbGetError := fbgetSlaveState.bError,
@@ -40,25 +69,25 @@ StateMachine(bEnable:=bEnable,
     bSetNextState=> fbsetSlaveState.bExecute,
     bfbSetBusy := fbsetSlaveState.bBusy,
     bfbSetError := fbsetSlaveState.bError,
-    bError => bError);
+    bError => iq_stEcatAutoRestart.bError);
 
-fbgetSlaveState(sNetId:= sNetId, nSlaveAddr:= nSlaveAddr);
-fbsetSlaveState(sNetId:=sNetId, nSlaveAddr:=nSlaveAddr, tTimeout:=T#5s);
+fbgetSlaveState(sNetId:= iq_stEcatAutoRestart.sNetId, nSlaveAddr:= iq_stEcatAutoRestart.nSlaveAddr);
+fbsetSlaveState(sNetId:= iq_stEcatAutoRestart.sNetId, nSlaveAddr:= iq_stEcatAutoRestart.nSlaveAddr, tTimeout:=T#5s);
 
 IF bLog THEN
     fbLogger(sMsg:=sLogMessage, eSevr:=TcEventSeverity.Info);
 END_IF
 
-IF bError OR bStopTrying THEN
-    bError := TRUE;
+IF iq_stEcatAutoRestart.bError OR bStopTrying THEN
+    iq_stEcatAutoRestart.bError := TRUE;
     IF fbgetSlaveState.bError OR bStopTrying THEN
-           nErrorId := fbgetSlaveState.nErrId;
+           iq_stEcatAutoRestart.nErrorId := fbgetSlaveState.nErrId;
     ELSIF fbsetSlaveState.bError OR bStopTrying THEN
-        nErrorId := fbsetSlaveState.nErrId;
+        iq_stEcatAutoRestart.nErrorId := fbsetSlaveState.nErrId;
     END_IF
 ELSE
-    bError := FALSE;
-    nErrorId := 0 ;
+    iq_stEcatAutoRestart.bError := FALSE;
+    iq_stEcatAutoRestart.nErrorId := 0 ;
 END_IF
 
 ]]></ST>
@@ -69,6 +98,9 @@ METHOD StateMachine
 VAR_INPUT
     bEnable                 : BOOL;
     nCurretState            : WORD;
+    // Failed state-change attempts allowed before the block stops trying
+    // (default matches ST_ECATAutoRestart_Interface.nMaxErrorCount)
+    nMaxErrorCount          : INT := 5;
 
     bfbGetBusy              : BOOL;
     bfbGetError				: BOOL;

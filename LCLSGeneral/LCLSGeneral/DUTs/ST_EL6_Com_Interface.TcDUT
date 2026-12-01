@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_EL6_Com_Interface" Id="{1c9d70b7-aacb-43ef-9d15-5cf97489abbe}">
+    <Declaration><![CDATA[(* Complete command and status interface of FB_EL6_Com.
+
+   Usage: the caller declares one ST_EL6_Com_Interface instance and passes it
+   to FB_EL6_Com.iq_stCom. Everything the caller commands (message to send,
+   send trigger, message framing, reply timeout) and everything the block
+   reports back (reply, done flag, serial/send/receive error ids) lives in
+   that one struct. Only the EL6 process data images stay separate VAR_IN_OUT
+   terminals, because they are hardware process-data images that must be
+   linked to the terminal.
+
+   History
+   2026-12-01  Interface refactor: the individual VAR_INPUT (sCmd, bSend,
+               sSendPrefix, sSendSuffix, sRecvPrefix, sRecvSuffix, tTimeout)
+               and VAR_OUTPUT (sResponse, bDone, eSerialLineErrorID,
+               eSendErrorID, eRecvErrorID) terminals were replaced by this
+               single struct, used as the sole command/status VAR_IN_OUT
+               interface.
+*)
+TYPE ST_EL6_Com_Interface :
+STRUCT
+    // ---------- Command ----------
+    // Command to send to the serial device
+    {attribute 'pytmc' := '
+        pv: CMD
+        io: io
+    '}
+    sCmd: STRING;
+
+    // Pulse this to TRUE and back to FALSE when it's time to send
+    {attribute 'pytmc' := '
+        pv: SEND
+        io: io
+    '}
+    bSend: BOOL;
+
+    // Any static prefix to add before every sent message
+    sSendPrefix: STRING;
+    // Any static suffix to add after every sent message
+    sSendSuffix: STRING;
+    // Any static prefix to strip off of every recieved message
+    sRecvPrefix: STRING;
+    // Any static suffic to strip off of every recieved message
+    sRecvSuffix: STRING;
+    // Maximum time to wait for a reply before ReceiveString reports RxTimeout
+    tTimeout: TIME := T#1S;
+
+    // ---------- Status ----------
+    // The response recieved from the serial device
+    {attribute 'pytmc' := '
+        pv: RESP
+        io: input
+    '}
+    sResponse: STRING;
+
+    // This is set to TRUE after recieving a response
+    {attribute 'pytmc' := '
+        pv: DONE
+        io: input
+    '}
+    bDone: BOOL;
+
+    // Error reported by the serial line control itself
+    {attribute 'pytmc' := '
+        pv: ERR:SER
+        io: input
+    '}
+    eSerialLineErrorID: ComError_t;
+
+    // Error reported by the send transaction
+    {attribute 'pytmc' := '
+        pv: ERR:SEND
+        io: input
+    '}
+    eSendErrorID: ComError_t;
+
+    // Error reported by the receive transaction
+    {attribute 'pytmc' := '
+        pv: ERR:RECV
+        io: input
+    '}
+    eRecvErrorID: ComError_t;
+END_STRUCT
+END_TYPE]]></Declaration>
+  </DUT>
+</TcPlcObject>
