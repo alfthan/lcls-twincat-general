@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="GVL_EPS_Const" Id="{bfdfd803-6213-4aa7-b5ae-d031ed876e71}">
+    <Declaration><![CDATA[(*
+    GVL_EPS_Const - named constants describing the geometry of the EPS flag word.
+
+    PURPOSE
+        DUT_EPS.nFlags is a bit field with one bit per EPS (equipment protection
+        system) input, TRUE = that input is satisfied. FB_EPS.setBit addresses a
+        single bit through a shift mask, and derives DUT_EPS.bEPS_OK by comparing
+        the whole word against a full mask. Both operations assumed the flag word
+        is exactly 32 bits wide, but stated that assumption as bare literals
+        (16#FFFFFFFF and 1) inside the method and in the DUT default. The values
+        are declared here once so the width assumption has a name: widening or
+        narrowing DUT_EPS.nFlags (UDINT -> LWORD, or a partial flag word) is one
+        edit of K_EPS_FLAG_WORD_WIDTH plus K_EPS_FLAGS_ALL_SET, and every use
+        site follows instead of silently computing the wrong "all values true".
+
+    USAGE
+        Qualified access only, for example:
+            nMask := SHL(GVL_EPS_Const.K_EPS_FLAG_LOWEST_BIT, nBits);
+            IF eps.nFlags = GVL_EPS_Const.K_EPS_FLAGS_ALL_SET THEN ...
+
+    SCALE
+        K_EPS_FLAG_WORD_WIDTH is a count of bits. Both masks are UDINT, so they
+        require the flag word to stay a 32-bit type; K_EPS_FLAGS_ALL_SET is
+        2**K_EPS_FLAG_WORD_WIDTH - 1 = 16#FFFF_FFFF.
+
+    HISTORY
+        2026-12-01 / Scirix Agent
+            Created; FB_EPS.setBit and the DUT_EPS.nFlags default now reference
+            these constants instead of 16#FFFFFFFF and 1. Values unchanged, so no
+            behaviour change (audit finding #1279, convention conv_a8288970c008).
+*)
+{attribute 'qualified_only'}
+VAR_GLOBAL CONSTANT
+    // Width of DUT_EPS.nFlags in bits. nFlags is a UDINT, i.e. 32 bits; update
+    // this and K_EPS_FLAGS_ALL_SET together if the flag word is widened or
+    // narrowed (e.g. UDINT -> LWORD, or a partial flag word).
+    K_EPS_FLAG_WORD_WIDTH : UINT := 32;
+
+    // Mask with every EPS flag bit set: all K_EPS_FLAG_WORD_WIDTH bits are 1
+    // (16#FFFFFFFF for the 32-bit flag word). DUT_EPS.bEPS_OK is TRUE only when
+    // nFlags equals this value, i.e. when every EPS input is satisfied.
+    K_EPS_FLAGS_ALL_SET : UDINT := 16#FFFF_FFFF;
+
+    // Mask of the lowest (first) EPS flag bit, 2**0. Seed of the SHL that
+    // addresses bit nBits of the flag word in FB_EPS.setBit.
+    K_EPS_FLAG_LOWEST_BIT : UDINT := 1;
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

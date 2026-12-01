@@ -14,18 +14,46 @@ END_VAR
       <ST><![CDATA[]]></ST>
     </Implementation>
     <Method Name="setBit" Id="{243035d2-b889-46d7-b89e-610b76586068}">
-      <Declaration><![CDATA[METHOD setBit : BOOL
+      <Declaration><![CDATA[(*
+    setBit - set or clear one EPS flag bit in the referenced DUT_EPS.nFlags.
+
+    USAGE
+        fbEPS.setBit(nBits := <0-based bit index>, bValue := TRUE/FALSE);
+        DUT_EPS.bEPS_OK is refreshed afterwards: it is TRUE only when nFlags
+        carries every flag bit (GVL_EPS_Const.K_EPS_FLAGS_ALL_SET).
+
+    OBJECTIVES
+        Address one bit with a shift mask seeded from
+        GVL_EPS_Const.K_EPS_FLAG_LOWEST_BIT instead of a bare literal, and
+        reject bit indices outside the flag word instead of shifting the mask
+        to zero, so the method cannot silently change no flag at all.
+
+    HISTORY
+        2026-12-01 / Scirix Agent
+            Shift seed and the all-flags-set completeness test now reference
+            GVL_EPS_Const instead of 16#FFFFFFFF and 1; bit index is bounds
+            checked against K_EPS_FLAG_WORD_WIDTH. No behaviour change for
+            indices already inside the word (audit finding #1279,
+            convention conv_a8288970c008).
+*)
+METHOD setBit : BOOL
 VAR_INPUT
-    nBits : BYTE;
-    bValue : BOOL;
+    nBits : BYTE;       // 0-based index of the EPS flag bit to modify
+    bValue : BOOL;      // TRUE sets the flag bit, FALSE clears it
 END_VAR
 VAR
-    nMask : UDINT := 1;
-    nBitValue : UDINT := 0;
+    nMask : UDINT := GVL_EPS_Const.K_EPS_FLAG_LOWEST_BIT; // one-hot mask of bit nBits
+    nBitValue : UDINT := 0;                               // current value of bit nBits, 0 or 1
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[nMask := SHL(nMask, nBits);
+        <ST><![CDATA[// Reject a bit index outside the flag word: SHL/SHR address bit 0..width-1 only,
+// beyond K_EPS_FLAG_WORD_WIDTH the mask shifts to zero and no flag would change.
+IF nBits >= GVL_EPS_Const.K_EPS_FLAG_WORD_WIDTH THEN
+    RETURN;
+END_IF
+
+nMask := SHL(nMask, nBits);
 // Checking the VAR_IN_OUT reference, leave the current method in case of invalid reference
 IF NOT __ISVALIDREF(eps) THEN
     RETURN;
@@ -38,8 +66,8 @@ IF (TO_BOOL(nBitValue)) <> bValue THEN
     eps.nFlags := eps.nFlags XOR nMask;
 END_IF
 
-// Check if all values are true
-IF eps.nFlags = 16#FFFFFFFF THEN
+// Check if all values are true (every flag bit of the flag word is set)
+IF eps.nFlags = GVL_EPS_Const.K_EPS_FLAGS_ALL_SET THEN
     eps.bEPS_OK := TRUE;
 ELSE
     eps.bEPS_OK := FALSE;

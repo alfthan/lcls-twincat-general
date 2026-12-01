@@ -3,13 +3,15 @@
   <DUT Name="DUT_EPS" Id="{0134451e-57c2-478a-9365-5d6570cca7b2}">
     <Declaration><![CDATA[TYPE DUT_EPS :
 STRUCT
-    // Contains EPS flags
+    // Contains EPS flags, one bit per EPS input, TRUE = satisfied.
+    // Defaults to "every flag set" (GVL_EPS_Const.K_EPS_FLAGS_ALL_SET); the
+    // flag word width is GVL_EPS_Const.K_EPS_FLAG_WORD_WIDTH.
     {attribute 'pytmc' := '
         pv: nFlags
         io: i
         field: DESC Contains EPS flags
     '}
-    nFlags: UDINT := 16#FFFFFFFF;
+    nFlags: UDINT := GVL_EPS_Const.K_EPS_FLAGS_ALL_SET;
 
     // Desciption of values nFlags contains
     {attribute 'pytmc' := '
