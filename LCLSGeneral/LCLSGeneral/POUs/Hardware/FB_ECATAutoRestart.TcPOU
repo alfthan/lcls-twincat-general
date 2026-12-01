@@ -3,28 +3,106 @@
   <POU Name="FB_ECATAutoRestart" Id="{7eb4a159-5b39-429e-b4d6-be42c06ba58e}" SpecialFunc="None">
     <Declaration><![CDATA[
 FUNCTION_BLOCK FB_ECATAutoRestart
+(*
+    FB_ECATAutoRestart - step one EtherCAT terminal back up to OP, one state at a time.
+
+    PURPOSE
+        Watches the EtherCAT device state of a single slave and, while enabled,
+        drives it up the EtherCAT state ladder
+        (BOOTSTRAP -> INIT -> PREOP -> SAFEOP -> OP) by requesting the next state
+        with FB_EcSetSlaveState and re-reading the terminal with
+        FB_EcGetSlaveState. It is the automatic recovery path for a terminal that
+        has dropped out of OP, and it gives up after a configurable number of
+        failed attempts instead of retrying forever.
+
+    USAGE
+        Declare one instance per terminal and call it once per PLC cycle:
+
+            fbAutoRestart : FB_ECATAutoRestart :=
+                (sNetId := '1.2.3.4.5.1',     // AMS Net Id of the EtherCAT master
+                 nSlaveAddr := 1001);         // slave address of the terminal
+
+            fbAutoRestart(bEnable := bEnableEcatAutoRestart);
+
+        bEnable is the only command the caller owns: TRUE lets the block try to
+        reach OP, FALSE drops the sequencer back to its idle state 0 and stops
+        touching the terminal. bError and nErrorId are the result to publish; each
+        requested transition is logged at Info severity through the shared
+        FB_LogMessage logger on subsystem FIELDBUS.
+
+    OBJECTIVES
+        - Recover automatically: a terminal that is not in OP is walked up the
+          ladder one step at a time instead of assuming a single request works.
+        - Never retry forever: nMaxErrorCount bounds the failed transitions, after
+          which bStopTrying latches and bError is raised.
+        - Serialise the two ADS requests: an execute is outstanding on only one of
+          the two EtherCAT blocks at a time, and the set-state request is bounded
+          by the timeout given to it here (T#5s).
+        - Report one failure surface: both ADS blocks' errors and the retry limit
+          collapse into a single bError and nErrorId.
+
+    HISTORY
+        2024-10-10 / Josue Zamudio
+            Created the block and its unit tests, including the BOOTSTRAP case.
+        2024-10-14 .. 2024-10-17 / Josue Zamudio
+            Dropped the unused error-message string, reworked the state machine so
+            it drives FB_EcSetSlaveState through the method's inputs/outputs, and
+            fixed the logging so one message is emitted per transition.
+        2024-10-21 / Josue Zamudio
+            Fixed the error display when a transition finished correctly, and a
+            logging typo.
+        2026-12-01 / Scirix Agent
+            Documented the block: added this header and commented every
+            declaration (audit finding #98, task #803).
+
+    NOTE
+        Cycle order: StateMachine() runs first and consumes the busy/error flags of
+        the previous cycle, then the two ADS blocks are called with the execute
+        flags the method produced - so a state change is observed one PLC cycle
+        after it was requested. nStateMachineState starts at 1, so the block is
+        monitoring the terminal from the first cycle instead of waiting in 0.
+
+        FB_EcGetSlaveState is called with its library default timeout; only the
+        set request is given T#5s explicitly here.
+*)
 VAR_INPUT
+    // AMS Net Id of the IPC that owns the EtherCAT master, written a.b.c.d.e.f
     sNetId          : T_AmsNetId;
+    // EtherCAT slave address of the terminal on that master (not its position in the box list)
     nSlaveAddr      : UINT;
-    bEnable 	    : BOOL;
-    nMaxErrorCount  : INT := 5; // Stop Trying to Change state after this many tries
+    // TRUE: keep the terminal in OP by requesting state transitions as needed
+    // FALSE: idle the sequencer (state 0) and stop touching the terminal
+    bEnable         : BOOL;
+    // Stop trying after this many failed state transitions (count)
+    nMaxErrorCount  : INT := 5;
 END_VAR
 VAR_IN_OUT
 END_VAR
 VAR_OUTPUT
-    bError 		: BOOL;
-    nErrorId	: UDINT;
+    // TRUE while either ADS block reports an error or the retry limit was hit;
+    // cleared once the state machine sees the terminal in OP again
+    bError          : BOOL;
+    // ADS error id (nErrId) of the block that failed; 0 while bError is FALSE
+    nErrorId        : UDINT;
 END_VAR
 VAR
+    // Sequencer state: 0 idle, 1 monitor, 2 choose next state, 3 wait for request
     nStateMachineState      : INT := 1;
+    // Failed transitions counted since the terminal was last seen in OP (count)
     nErrorCount             : INT := 0;
+    // Latched once nErrorCount reaches nMaxErrorCount; blocks further transitions
     bStopTrying             : BOOL;
 
+    // Reads the device state of the terminal (executed through bfbGetUpdatedState)
     fbgetSlaveState         : FB_EcGetSlaveState;
+    // Requests the next device state of the terminal, bounded by T#5s
     fbsetSlaveState         : FB_EcSetSlaveState;
-    fbLogger		        : FB_LogMessage := (eSubsystem:= E_Subsystem.FIELDBUS);
-    bLog : BOOL;
-    sLogMessage : T_MaxString;
+    // Shared event logger, subsystem FIELDBUS
+    fbLogger                : FB_LogMessage := (eSubsystem:= E_Subsystem.FIELDBUS);
+    // Pulsed by StateMachine() when a transition was chosen: log sLogMessage now
+    bLog                    : BOOL;
+    // Human-readable text of the transition that was requested
+    sLogMessage             : T_MaxString;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -66,25 +144,83 @@ END_IF
     <Method Name="StateMachine" Id="{4f307c1c-6406-4ed4-adea-e4e6e46fd62f}">
       <Declaration><![CDATA[
 METHOD StateMachine
+(*
+    StateMachine - one step of the EtherCAT state-cycle sequencer.
+
+    PURPOSE
+        Decides once per call what the block should do with the terminal: keep
+        monitoring it, request the next state on the EtherCAT ladder, or wait for
+        an outstanding request to finish. It performs no hardware access itself -
+        the caller wires its inputs from, and its outputs to, FB_EcGetSlaveState
+        and FB_EcSetSlaveState - which is what lets the sequence be unit tested
+        with plain BOOL/WORD variables.
+
+    USAGE
+        Called once per PLC cycle from the body of FB_ECATAutoRestart, before the
+        two EtherCAT blocks are invoked. The sequencer states in
+        nStateMachineState (an FB-level variable) are:
+            0   idle, waiting for bEnable
+            1   monitor: poll the device state; go to 2 when it is not OP
+            2   choose the next state on the ladder and raise bSetNextState
+            3   wait for the set request to finish, then back to 1
+        One step of the ladder therefore takes three cycles (1 -> 2 -> 3 -> 1),
+        plus whatever the two ADS blocks need to report back.
+
+    OBJECTIVES
+        - One action per state, transitions on explicit conditions, no blocking
+          waits: the ADS blocks are polled through bfbGetBusy and bSetNextState.
+        - Give up in bounded time: state 3 counts failed requests, and the FB
+          raises bStopTrying once the count reaches nMaxErrorCount.
+        - Emit exactly one log message per chosen transition (bLog pulses once).
+        - Fail visible: bError is raised as soon as either ADS block reports an
+          error, not only once the retry limit is reached.
+
+    HISTORY
+        2024-10-10 / Josue Zamudio
+            Created the sequencer together with FB_ECATAutoRestart.
+        2024-10-15 .. 2024-10-17 / Josue Zamudio
+            Reworked it to drive FB_EcSetSlaveState through its inputs/outputs and
+            to stop logging the same message every cycle.
+        2026-12-01 / Scirix Agent
+            Documented the method and every declaration (audit finding #98,
+            task #803).
+
+    NOTE
+        nCurretState keeps the FB-level spelling of the variable. bError is held
+        until FB_ECATAutoRestart observes the terminal in OP, which is where the
+        error is cleared.
+*)
 VAR_INPUT
+    // TRUE: sequencer enabled - monitor the terminal and request transitions
     bEnable                 : BOOL;
+    // Device state last read from the terminal (EC_DEVICE_STATE_* constants)
     nCurretState            : WORD;
 
+    // Busy flag of FB_EcGetSlaveState, from the previous cycle
     bfbGetBusy              : BOOL;
-    bfbGetError				: BOOL;
+    // Error flag of FB_EcGetSlaveState, from the previous cycle
+    bfbGetError             : BOOL;
 
+    // Busy flag of FB_EcSetSlaveState, from the previous cycle
     bfbSetBusy              : BOOL;
+    // Error flag of FB_EcSetSlaveState, from the previous cycle
     bfbSetError             : BOOL;
 
 END_VAR
 VAR_OUTPUT
+    // Execute for FB_EcGetSlaveState: raised in state 1 while the read block is idle
     bfbGetUpdatedState      : BOOL;
+    // Execute for FB_EcSetSlaveState: held TRUE while a request is outstanding
     bSetNextState           : BOOL;
+    // Device state to request next (EC_DEVICE_STATE_* constants)
     nNextState              : WORD;
 
+    // Text of the transition that was chosen; valid while bLog is TRUE
     sLogMessage             : T_MaxString;
+    // Pulses TRUE for one cycle when a transition was chosen
     bLog                    : BOOL;
-    bError					: BOOL;
+    // TRUE when either ADS block reports an error
+    bError                  : BOOL;
 END_VAR
 
 ]]></Declaration>
