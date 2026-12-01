@@ -1,13 +1,97 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_EtherCATFrameDiag" Id="{c00b03c3-5a7a-47db-a857-8e703b702b2a}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_EtherCATFrameDiag
+    <Declaration><![CDATA[(*
+    FB_EtherCATFrameDiag - reduces the EtherCAT working-counter state word of one
+    frame to a single OK/error verdict.
+
+    PURPOSE
+        Evaluate the EtherCAT master's per-frame working-counter state word
+        (FrmXWcState) against a caller-supplied mask. Every bit set in
+        wReqZeroMask is policed: it must read FALSE in wFrmXWcState. Every bit
+        clear in wReqZeroMask is ignored. bFrameWcStateOK is the whole verdict:
+
+            bFrameWcStateOK := ((wFrmXWcState AND wReqZeroMask) = 0);
+
+        The block is purely combinational - no timers, no internal state and no
+        latched error - so its output follows the linked word in the same cycle.
+
+    USAGE
+        Link the frame word from the EtherCAT master inputs (Frm1WcState for
+        frame 1, Frm2WcState for frame 2, ...) and set the mask for the bits this
+        machine wants to police:
+
+            {attribute 'TcLinkTo' := 'TIID^Device 1 (EtherCAT)^Inputs^Frm1WcState'}
+            wFrmXWcState AT %I* : WORD;
+
+            fbFrameDiag : FB_EtherCATFrameDiag;
+            fbFrameDiag(wFrmXWcState   := wFrmXWcState,
+                        wReqZeroMask   := wReqZeroMask,
+                        bFrameWcStateOK => bFrameWcStateOK);
+
+        wReqZeroMask defaults to 16#FFFF, i.e. every bit is treated as an error
+        bit. Clear the bits that are harmless or unused in a particular machine's
+        frame configuration. One frame needs one instance of this block: a master
+        with several frames instantiates it once per frame and ANDs the results,
+        as FB_EcatDiagWrapper does for its single frame.
+
+        Call the block unconditionally once per PLC cycle - the output is only
+        meaningful in the cycle it is called - and read a FALSE bFrameWcStateOK as
+        "this frame carried a datagram that was not acknowledged", not as a slave
+        fault: the working counter says whether the frame's datagrams reached
+        their slaves, so the process data in that frame must not be acted on.
+        Which datagram each bit belongs to is defined by the EtherCAT master; the
+        block only compares the masked bits against zero.
+
+    OBJECTIVES
+        - Report a per-frame working-counter error on its own, so a single lost
+          datagram is not hidden behind an aggregate "EtherCAT OK".
+        - Leave "which bits matter" to the caller through wReqZeroMask instead of
+          baking a fixed bit test into the block, so machines with different frame
+          and slave layouts share one implementation.
+        - Stay a pure masked comparison - no timing, no state, no fault latching -
+          so it can be composed into FB_EcatDiagWrapper/FB_EtherCATDiag without
+          influencing their own sequencing, timing or edge behaviour.
+
+    HISTORY
+        2020-03-15 / Alex Wallace
+            Function block created ("Adding the frame diag because apparently it
+            matters.") as a masked FrmXWcState error-bit check.
+        2023-05-22 / Jakob Sagatowski
+            Stored revision re-saved without the product version attribute.
+        2026-12-01 / Scirix Agent
+            Added this header (purpose, usage, objectives, history) and replaced
+            the identifier-restating declaration comments with meaning-and-units
+            comments - notably wFrmXWcState, whose comment only repeated its name,
+            and wReqZeroMask, whose comment ended in a stray "end of comment"
+            token that could be mistaken for the end of this header; documentation
+            only, no behaviour change (audit finding #1278, convention
+            conv_321640e095c0).
+*)
+
+FUNCTION_BLOCK FB_EtherCATFrameDiag
 VAR_INPUT
-    wFrmXWcState 		: WORD;				// FrmXWcState
-    wReqZeroMask 		: WORD := 16#FFFF;	// mask, bit TRUE: require wFrmXWcState.bit = FALSE, bit FALSE: ignore wFrmXWcState.bit *)
+    // EtherCAT master per-frame working-counter state word - Frm1WcState for
+    // frame 1, Frm2WcState for frame 2, ... - linked from the master inputs.
+    // Bit field, not a counter and no engineering units: a set bit marks a
+    // working-counter problem for the datagram(s) that bit covers in this frame,
+    // a clear bit marks no problem. Which datagram each bit belongs to is
+    // defined by the master. Only the bits also set in wReqZeroMask are looked
+    // at, so the untouched bits say nothing about this block's verdict.
+    wFrmXWcState			: WORD;
+    // Bit mask selecting which wFrmXWcState bits must read FALSE: mask bit TRUE
+    // = police this bit (a set bit forces bFrameWcStateOK to FALSE), mask bit
+    // FALSE = ignore this bit. Bit field, no engineering units. Default 16#FFFF =
+    // all 16 bits policed; clear the bits that are harmless or unused in this
+    // machine's frame configuration.
+    wReqZeroMask			: WORD := 16#FFFF;
 END_VAR
 VAR_OUTPUT
-    bFrameWcStateOK		: BOOL;				// result of fram state check
+    // TRUE when every policed bit of wFrmXWcState is FALSE, i.e.
+    // (wFrmXWcState AND wReqZeroMask) = 0; FALSE when at least one policed bit is
+    // set. BOOL, no engineering units. Combinational, so it is only valid in a
+    // cycle in which the block was called, and it does not tell which bit failed.
+    bFrameWcStateOK		: BOOL;
 END_VAR
 VAR
 END_VAR]]></Declaration>
