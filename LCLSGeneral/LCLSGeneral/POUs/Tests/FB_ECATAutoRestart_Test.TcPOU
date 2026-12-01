@@ -338,6 +338,11 @@ AssertEquals_INT(Expected:= 4,
     Actual:=nLogCount,
     Message:='More than 4 Logs where Produced');
 
+// bLog is a one-shot request: it must not stay latched after the last call,
+// otherwise the FB body re-emits the same message on every scan.
+AssertFalse(bLog,
+    'bLog was still latched TRUE after the last scan, the log request is not one-shot');
+
 TEST_FINISHED();
 ]]></ST>
       </Implementation>

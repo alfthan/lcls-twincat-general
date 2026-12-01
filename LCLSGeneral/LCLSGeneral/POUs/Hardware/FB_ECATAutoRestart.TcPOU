@@ -47,6 +47,7 @@ fbsetSlaveState(sNetId:=sNetId, nSlaveAddr:=nSlaveAddr, tTimeout:=T#5s);
 
 IF bLog THEN
     fbLogger(sMsg:=sLogMessage, eSevr:=TcEventSeverity.Info);
+    bLog := FALSE; // Consume the one-shot request so it is not re-emitted next scan
 END_IF
 
 IF bError OR bStopTrying THEN
@@ -90,6 +91,11 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[
+// bLog is a one-shot log request that is only valid for this call.
+// Clearing it here means the caller (FB body) emits exactly one message per
+// state transition attempt and never re-emits a stale sLogMessage.
+bLog := FALSE;
+
 CASE nStateMachineState OF
     0 :
         nErrorCount := 0;
