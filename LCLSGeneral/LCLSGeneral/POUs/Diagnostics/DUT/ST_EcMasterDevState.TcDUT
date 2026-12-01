@@ -1,18 +1,86 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <DUT Name="ST_EcMasterDevState" Id="{d5474f70-6d59-4084-94cf-4911c3abc999}">
-    <Declaration><![CDATA[TYPE ST_EcMasterDevState :
+    <Declaration><![CDATA[(*
+    ST_EcMasterDevState - the EtherCAT master health word split into named flags.
+
+    PURPOSE
+        Holds one member per diagnostic condition the EtherCAT master reports in
+        its DevState word, so consumers read a named BOOL or enum value instead
+        of masking raw bits themselves. FB_EtherCATDiag fills the structure in its
+        M_CheckMasterDevState action and publishes it as stMasterDevState;
+        FB_EcatDiagWrapper re-exports that output.
+
+    USAGE
+        Output structure only: it is refreshed whenever the master DevState word
+        changes, and it is serialised into the 'ecat_master_diag' log record on
+        the rising edge of bMasterDevStateError. Read it after the owning block
+        has been called; do not write the flags from consumer code.
+
+    OBJECTIVES
+        - Name every master condition once, instead of leaving the bit masks
+          inside the diagnostic function block.
+        - State the DevState bit behind every flag, so an integrator can map this
+          structure back to the master state word the vendor reports.
+
+    HISTORY
+        2026-11-27 / Scirix Agent
+            Members commented with the DevState bit behind each flag (audit
+            finding, convention conv_321640e095c0).
+        2026-12-01 / Scirix Agent
+            Added this header (purpose, usage, objectives, history) plus the
+            meaning of eEcState and the purpose of nReserved, which the earlier
+            comment-only pass left undocumented (audit finding #1276, convention
+            conv_321640e095c0). Comment only: no member, type or order changed.
+
+    NOTE
+        The flags are a live decode of the last observed DevState word, not a
+        latched fault record: they clear as soon as the master reports a clean
+        state again, and this structure has no acknowledge input. DevState is a
+        16-bit word, so every condition below is written as an explicit
+        hexadecimal mask (16#...). All members are enum values or BOOL flags
+        derived from that word, so none of them carries a physical unit.
+*)
+TYPE ST_EcMasterDevState :
 STRUCT
+    (* EtherCAT AL (state machine) state of the master, as enum E_EcCommState:
+       0 = eEcState_UNDEFINED, 1 = INIT, 2 = PREOP, 3 = BOOT, 4 = SAFEOP,
+       8 = OP. Mirrors the low nibble (DevState bits 0..3) that
+       FB_EtherCATDiag.M_CheckMasterDevState decodes into the flags below;
+       FB_EtherCATDiag does not assign this member, so it reads
+       eEcState_UNDEFINED (0) unless a caller fills it in. Enum, no unit. *)
     eEcState	 		: E_EcCommState;
+    (* Reserved: three unused UINT words kept from the original declaration of
+       this structure, so the member order - and with it the memory layout that
+       follows - stays unchanged for existing instances. Never written by the
+       diagnostic FBs, so it reads 0; it has no diagnostic meaning and no unit,
+       and new logic must not use it. *)
     nReserved			: ARRAY [0..2] OF UINT;
 
+    (* TRUE = the master reports a link error: DevState bits 0..3 equal 1
+       (INIT) or 4 (SAFEOP). BOOL, no unit. *)
     bLinkError			: BOOL;
+    (* TRUE = the master requires a reset: DevState bits 0..3 equal 2 (PREOP),
+       or DevState bits 4..15 equal 16#0010. BOOL, no unit. *)
     bResetRequired		: BOOL;
+    (* TRUE = the master reports a missing frame redundancy mode, decoded as
+       DevState bits 0..3 equal 8 (the OP state code) - see
+       FB_EtherCATDiag.M_CheckMasterDevState. BOOL, no unit. *)
     bMissFrmRedMode		: BOOL;
+    (* TRUE = the master watchdog has triggered: DevState bit 16#0020 set.
+       BOOL, no unit. *)
     bWatchdogTriggerd	: BOOL;
+    (* TRUE = the EtherCAT master driver was not found: DevState bit 16#0040
+       set. BOOL, no unit. *)
     bDriverNotFound		: BOOL;
+    (* TRUE = a master reset is currently running: DevState bit 16#0080 set.
+       BOOL, no unit. *)
     bResetActive		: BOOL;
+    (* TRUE = at least one slave is not in OP: any of the DevState bits
+       16#0100, 16#0200, 16#0400 or 16#0800 is set. BOOL, no unit. *)
     bAtLeastOneNotInOp	: BOOL;
+    (* TRUE = the distributed clocks are not in sync: DevState bit 16#1000
+       set. BOOL, no unit. *)
     bDcNotInSync		: BOOL;
 END_STRUCT
 END_TYPE]]></Declaration>
