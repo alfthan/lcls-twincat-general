@@ -9,7 +9,13 @@ VAR
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[TIME_TO_100NS := TIME_TO_ULINT(nTime)*10000;]]></ST>
+      <ST><![CDATA[(*
+    Convert a TwinCAT TIME (millisecond resolution) to 100 ns ticks,
+    which is the unit used by Windows file times (T_FILETIME).
+    2026-12-01 Converted the bare conversion factor to the named
+    constant GeneralConstants.c_100NS_PER_MS.
+*)
+TIME_TO_100NS := TIME_TO_ULINT(nTime) * GeneralConstants.c_100NS_PER_MS;]]></ST>
     </Implementation>
   </POU>
 </TcPlcObject>

@@ -9,6 +9,10 @@ VAR_GLOBAL CONSTANT
     // You can make this smaller if you want to use less memory in your program in exchange for limiting your max state count
     // You can make this larger if you want to use states-based FBs sized beyond the EPICS enum limit
     MAX_STATES: UINT := 15;
+    // Conversion factor from milliseconds to 100 ns ticks (1 ms = 10000 x 100 ns).
+    // TwinCAT TIME values are millisecond-based (TIME_TO_ULINT returns ms), while
+    // Windows file times (T_FILETIME) count 100 ns ticks.
+    c_100NS_PER_MS: ULINT := 10000;
 END_VAR
 ]]></Declaration>
   </GVL>
