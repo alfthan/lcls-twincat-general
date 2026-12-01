@@ -1,7 +1,30 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_Test_EpicsMotorMonitor" Id="{311bff34-9bb2-4463-9f15-81af7df4e6ba}" SpecialFunc="None">
-    <Declaration><![CDATA[{attribute 'call_after_init'}
+    <Declaration><![CDATA[(*
+    Unit test suite for FB_EpicsMotorMonitor (POUs/Data/FB_EpicsMotorMonitor.TcPOU).
+
+    Objectives:
+    * Simulate the surrounding PLC cycle: every scenario writes the simulated EPICS
+      data with WriteData() and then advances one or more scans with RunCycles()
+      before the final assertions, so the block is exercised the way a real program
+      calls it instead of one-shot write/call/assert sequences.
+    * Cover single-cycle transition behaviour: a fresh update is decoded on the very
+      first scan after the write.
+    * Cover multi-cycle transition behaviour: the last valid value and alarm severity
+      stay latched over idle scans, latched invalidity does not clear itself, the
+      enable/disable transition is reflected immediately and the block recovers, and
+      consecutive updates are consumed on the cycle that follows each write.
+
+    Usage:
+        Called cyclically by RUN_TESTS via TcUnit.RUN(), together with the other
+        suites of this library.
+
+    History:
+        2026-12-01  Unit tests reworked to advance several cycles before asserting
+                    (audit finding: single-cycle-only coverage).
+*)
+{attribute 'call_after_init'}
 FUNCTION_BLOCK FB_Test_EpicsMotorMonitor EXTENDS TcUnit.FB_TestSuite
 VAR_INPUT
 END_VAR
@@ -14,71 +37,175 @@ END_VAR
       <ST><![CDATA[TestBasics();]]></ST>
     </Implementation>
     <Method Name="TestBasics" Id="{874ed43f-1e5d-4a1e-82b9-ab379a271a7c}">
-      <Declaration><![CDATA[METHOD TestBasics
+      <Declaration><![CDATA[(*
+    Test cases for FB_EpicsMotorMonitor.
+
+    Each case writes simulated EPICS data through WriteData() and then advances the
+    block with RunCycles() before asserting, so that both the single-cycle response to
+    a fresh update and the multi-cycle behaviour (latching, hold over idle scans) are
+    exercised.
+*)
+METHOD TestBasics
 VAR_INPUT
 END_VAR
 VAR_INST
-    fbMonitor : FB_EpicsMotorMonitor;
+    fbMonitor : FB_EpicsMotorMonitor;    // Block under test (instance kept between cases)
+    nIndex : INT;                        // Loop counter for the update-stream case
+    fExpectedPosition : LREAL;           // Expected readback for the update-stream case
 END_VAR]]></Declaration>
       <Implementation>
         <ST><![CDATA[TEST('Basic');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
-AssertTrue(fbMonitor.bValid, Message:='Data valid');
+(* Single cycle: a fresh, valid write is decoded on the very first scan. *)
+WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertTrue(fbMonitor.bValid, Message:='Data valid on the first cycle');
+AssertFalse(fbMonitor.bIsMoving, Message:='Not moving on the first cycle');
+
+(* Multi-cycle: no new EPICS data arrives, so the last valid values must be held
+   instead of decaying to zero or to invalid after the first scan. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=5, bEnable:=TRUE);
+AssertTrue(fbMonitor.bValid, Message:='Data still valid after 5 idle cycles');
+AssertFalse(fbMonitor.bIsMoving, Message:='Moving state held after 5 idle cycles');
+AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=0.0, Delta:=0.1, Message:='Position held after 5 idle cycles');
 
 TEST_FINISHED();
 
 
 TEST('Severities');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0, nStatus:=0, nRBV_Severity:=2, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
-AssertFalse(fbMonitor.bValid, Message:='Invalid RBV');
+(* Single cycle: an alarm severity above the maximum valid one invalidates the data
+   on the first scan. *)
+WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1, nStatus:=0, nRBV_Severity:=2, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertFalse(fbMonitor.bValid, Message:='Invalid RBV on the first cycle');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=2, nMoving_Severity:=0);
-fbMonitor();
-AssertFalse(fbMonitor.bValid, Message:='Invalid status');
+(* Multi-cycle: the latched severity must survive the following scans, it may not
+   clear itself while no new EPICS data arrives. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertFalse(fbMonitor.bValid, Message:='Invalid RBV still latched after 5 cycles');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=2);
-fbMonitor();
-AssertFalse(fbMonitor.bValid, Message:='Invalid moving');
+WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=2, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertFalse(fbMonitor.bValid, Message:='Invalid status on the first cycle');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertFalse(fbMonitor.bValid, Message:='Invalid status still latched after 5 cycles');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
-AssertTrue(fbMonitor.bValid, Message:='All valid');
+WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=2);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertFalse(fbMonitor.bValid, Message:='Invalid moving on the first cycle');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertFalse(fbMonitor.bValid, Message:='Invalid moving still latched after 5 cycles');
+
+(* Single cycle: one good write recovers validity on the next scan ...
+   ... and multi-cycle: the recovered validity is held over the following scans. *)
+WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertTrue(fbMonitor.bValid, Message:='All valid on the first cycle after the recovery');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertTrue(fbMonitor.bValid, Message:='All valid after 5 cycles');
 
 TEST_FINISHED();
+
 
 TEST('Moving');
 
+(* Single cycle: DMOV = 0 means the motor record reports motion. *)
 WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0 (* DMOV *), nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
-AssertTrue(fbMonitor.bIsMoving, Message:='Moving');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertTrue(fbMonitor.bIsMoving, Message:='Moving on the first cycle');
 
+(* Multi-cycle: the moving state is held over idle scans. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertTrue(fbMonitor.bIsMoving, Message:='Still moving after 5 cycles');
+
+(* Single cycle: the transition to DMOV = 1 is picked up on the next scan ...
+   ... and multi-cycle: the new state is held over the following scans. *)
 WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1 (* DMOV *), nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
-AssertFalse(fbMonitor.bIsMoving, Message:='Not moving');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertFalse(fbMonitor.bIsMoving, Message:='Not moving on the first cycle after DMOV = 1');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertFalse(fbMonitor.bIsMoving, Message:='Still not moving after 5 cycles');
 
 TEST_FINISHED();
+
 
 TEST('Position');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=10.0, nMoving:=0, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
-AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=10.0, Delta:=0.1, Message:='Position 1 OK');
+WriteData(fbMonitor:=fbMonitor, fRBV:=10.0, nMoving:=1, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=10.0, Delta:=0.1, Message:='Position 1 on the first cycle');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=20.0, nMoving:=0, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
-AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=20.0, Delta:=0.1, Message:='Position 2 OK');
+(* Multi-cycle: the readback must stay latched and must not drift on later scans. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=10.0, Delta:=0.1, Message:='Position 1 held after 5 cycles');
+
+WriteData(fbMonitor:=fbMonitor, fRBV:=20.0, nMoving:=1, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=20.0, Delta:=0.1, Message:='Position 2 on the first cycle');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=20.0, Delta:=0.1, Message:='Position 2 held after 5 cycles');
 
 TEST_FINISHED();
 
+
+TEST('Consecutive updates');
+
+(* Every new EPICS write has to be consumed on the very next scan, with an idle scan
+   in between: this proves the value and severity sentinels of the linked-value
+   blocks are re-armed after each consumption, which only shows up when more than
+   one cycle is advanced per write. *)
+FOR nIndex := 1 TO 8 DO
+    fExpectedPosition := INT_TO_LREAL(nIndex) * 1.5;
+
+    WriteData(fbMonitor:=fbMonitor, fRBV:=fExpectedPosition, nMoving:=1, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+    RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+    AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=fExpectedPosition, Delta:=0.1, Message:='Update applied on the cycle after the write');
+
+    RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+    AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=fExpectedPosition, Delta:=0.1, Message:='Update held on the idle cycle after the write');
+    AssertTrue(fbMonitor.bValid, Message:='Data valid during consecutive updates');
+END_FOR
+
+TEST_FINISHED();
+
+
+TEST('Enable');
+
+(* Enabled: valid on the first scan, and still valid after several scans. *)
+WriteData(fbMonitor:=fbMonitor, fRBV:=5.0, nMoving:=1, nStatus:=0, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertTrue(fbMonitor.bValid, Message:='Valid on the first enabled cycle');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertTrue(fbMonitor.bValid, Message:='Still valid after 5 enabled cycles');
+
+(* Single cycle: dropping the enable invalidates the outputs on the next scan. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=FALSE);
+AssertFalse(fbMonitor.bValid, Message:='Invalid on the first disabled cycle');
+
+(* Multi-cycle: the block stays disabled instead of resuming on a later scan. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=FALSE);
+AssertFalse(fbMonitor.bValid, Message:='Still invalid after 5 disabled cycles');
+
+(* Single cycle: re-enabling restores validity on the next scan ...
+   ... and multi-cycle: the held data is still valid after several further scans. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertTrue(fbMonitor.bValid, Message:='Valid on the first re-enabled cycle');
+RunCycles(fbMonitor:=fbMonitor, nCycles:=4, bEnable:=TRUE);
+AssertTrue(fbMonitor.bValid, Message:='Still valid after 5 re-enabled cycles');
+AssertEquals_LREAL(Actual:=fbMonitor.fPosition, Expected:=5.0, Delta:=0.1, Message:='Position held through the disable/enable transition');
+
+TEST_FINISHED();
+
+
 TEST('MSTA set');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0, nStatus:=16#0FFFF, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
+WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1, nStatus:=16#0FFFF, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertTrue(fbMonitor.stMSTA.bHomed, Message:='bHomed True on the first cycle');
 
+(* Multi-cycle: the decoded status word is stable on the following scans. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=2, bEnable:=TRUE);
 AssertTrue(fbMonitor.stMSTA.bPositiveDirection, Message:='bPositiveDirection True');
 AssertTrue(fbMonitor.stMSTA.bDone, Message:='bDone True');
 AssertTrue(fbMonitor.stMSTA.bPlusLimitSwitch, Message:='bPlusLimitSwitch True');
@@ -100,9 +227,12 @@ TEST_FINISHED();
 
 TEST('MSTA zero');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0, nStatus:=16#0000, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
+WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1, nStatus:=16#0000, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=1, bEnable:=TRUE);
+AssertFalse(fbMonitor.stMSTA.bHomed, Message:='bHomed False on the first cycle');
 
+(* Multi-cycle: the cleared status word stays cleared on the following scans. *)
+RunCycles(fbMonitor:=fbMonitor, nCycles:=2, bEnable:=TRUE);
 AssertFalse(fbMonitor.stMSTA.bPositiveDirection, Message:='bPositiveDirection False');
 AssertFalse(fbMonitor.stMSTA.bDone, Message:='bDone False');
 AssertFalse(fbMonitor.stMSTA.bPlusLimitSwitch, Message:='bPlusLimitSwitch False');
@@ -124,8 +254,8 @@ TEST_FINISHED();
 
 TEST('MSTA something');
 
-WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=0, nStatus:=2#0100_0011_0000_0110, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
-fbMonitor();
+WriteData(fbMonitor:=fbMonitor, fRBV:=0.0, nMoving:=1, nStatus:=2#0100_0011_0000_0110, nRBV_Severity:=0, nStatus_Severity:=0, nMoving_Severity:=0);
+RunCycles(fbMonitor:=fbMonitor, nCycles:=3, bEnable:=TRUE);
 
 AssertFalse(fbMonitor.stMSTA.bPositiveDirection, Message:='bPositiveDirection');
 AssertTrue(fbMonitor.stMSTA.bDone, Message:='bDone');
@@ -148,6 +278,32 @@ AssertTrue(fbMonitor.stMSTA.bHomed, Message:='bHomed');
 
 TEST_FINISHED();
 ]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RunCycles" Id="{8709b2d5-84e0-4d6a-aa57-22fcb6904dd2}">
+      <Declaration><![CDATA[(*
+    Advances the block under test by nCycles PLC scans.
+
+    Tests use this instead of a single direct call so that the surrounding cycle is
+    simulated step by step: single-cycle cases pass nCycles:=1 and assert right after,
+    multi-cycle cases advance several scans (optionally asserting intermediate states)
+    before the final assertion.
+*)
+METHOD RunCycles
+VAR_IN_OUT
+    fbMonitor : FB_EpicsMotorMonitor;    // Block under test
+END_VAR
+VAR_INPUT
+    nCycles : INT := 1;                  // Number of PLC scans to simulate
+    bEnable : BOOL := TRUE;              // Enable input applied on every simulated scan
+END_VAR
+VAR
+    nIndex : INT;                        // Loop counter
+END_VAR]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[FOR nIndex := 1 TO nCycles DO
+    fbMonitor(bEnable:=bEnable);
+END_FOR]]></ST>
       </Implementation>
     </Method>
     <Method Name="WriteData" Id="{4127bcaf-f066-4306-90c6-57c0f07136fb}">
